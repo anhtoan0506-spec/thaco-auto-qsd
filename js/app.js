@@ -180,7 +180,7 @@
       `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)} (${esc(c.region)})</option>`
     ).join('');
 
-    loginComp.innerHTML = `<option value="ADMIN">👑 Quản trị Tập đoàn (Admin)</option>${regionOptsHtml}${compListHtml}`;
+    loginComp.innerHTML = `<option value="ADMIN">Khối Bán Lẻ</option>${regionOptsHtml}${compListHtml}`;
     regComp.innerHTML = `<option value="">-- Chọn Miền hoặc 1 trong 21 Công ty tỉnh thành --</option>${regionOptsHtml}${compListHtml}`;
 
     if (prevLogin) loginComp.value = prevLogin;
@@ -268,7 +268,7 @@
           ${SVG_ICONS.dashboard}<span>Dashboard Quản trị</span>
         </button>
         <button class="nav-item ${ui.adminTab === 'report' ? 'active' : ''}" data-admin-tab="report">
-          ${SVG_ICONS.report}<span>Báo cáo (25 cột)</span>
+          ${SVG_ICONS.report}<span>Báo cáo</span>
         </button>
         ${!isRegionAdmin ? `
           <button class="nav-item ${ui.adminTab === 'targets' ? 'active' : ''}" data-admin-tab="targets">
@@ -391,7 +391,7 @@
             ${SVG_ICONS.dashboard}<span>Dashboard Đơn vị</span>
           </button>
           <button class="nav-item ${ui.companyTab === 'report' ? 'active' : ''}" data-company-tab="report">
-            ${SVG_ICONS.report}<span>Báo cáo (25 cột)</span>
+            ${SVG_ICONS.report}<span>Báo cáo</span>
           </button>
           <button class="nav-item ${ui.companyTab === 'targets' ? 'active' : ''}" data-company-tab="targets">
             ${SVG_ICONS.targets}<span>Chỉ tiêu</span>
