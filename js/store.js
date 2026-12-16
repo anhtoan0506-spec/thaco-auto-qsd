@@ -523,12 +523,21 @@
     if (!userMutatedBeforeHydrate && idbState && idbState.version === 2 && Array.isArray(idbState.companies)) {
       const idbSavedAt = Number(idbState._savedAt || 0);
       const localSavedAt = Number(state._savedAt || 0);
-      const idbHasMoreLeads = (idbState.leads || []).length > (state.leads || []).length;
-      if (idbHasMoreLeads || idbSavedAt >= localSavedAt) {
+      const idbLeads = Array.isArray(idbState.leads) ? idbState.leads : [];
+      const localLeads = Array.isArray(state.leads) ? state.leads : [];
+
+      if (localSavedAt > idbSavedAt) {
+        // localStorage meta mới hơn (VD vừa đổi mật khẩu / tạo user / lưu cấu hình) -> giữ nguyên users/config/plans mới, chỉ nạp leads từ IndexedDB
+        if (idbLeads.length > localLeads.length) {
+          state.leads = idbLeads;
+          state = migrateCompaniesIfNeeded(state);
+        }
+        await idbSaveState(state);
+      } else if (idbLeads.length > localLeads.length || idbSavedAt >= localSavedAt) {
         state = migrateCompaniesIfNeeded(idbState);
-        if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
-        if (state.config && state.config.apiSecretKey === undefined) state.config.apiSecretKey = '';
       }
+      if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
+      if (state.config && state.config.apiSecretKey === undefined) state.config.apiSecretKey = '';
     } else if (!idbState && (state.leads.length > 0 || Object.keys(state.annualPlans || {}).length > 0)) {
       state._savedAt = Date.now();
       await idbSaveState(state);
@@ -546,14 +555,13 @@
     if (isUserAction && !idbHydrated) userMutatedBeforeHydrate = true;
     state._savedAt = Date.now();
     persistLocalMeta(state);
-    if (idbHydrated || isUserAction) {
-      idbSaveState(state);
-    }
+    const idbPromise = (idbHydrated || isUserAction) ? idbSaveState(state) : Promise.resolve();
     listeners.forEach((fn) => fn(state));
+    return idbPromise;
   }
 
   function saveState() {
-    saveStateInternal(true);
+    return saveStateInternal(true);
   }
 
   function resolveReportGroup(modelName) {
@@ -1102,7 +1110,7 @@
       };
       delete state.users[idx].password;
       recordAudit('PASSWORD_CHANGED', 'Người dùng tự đổi mật khẩu thành công', actor.email);
-      saveState();
+      await saveState();
     },
 
     async registerAccount({ email, password, fullName, companyId, requestedRole }) {
@@ -1201,7 +1209,7 @@
       state.users[idx] = { ...state.users[idx], ...nextPatch };
       delete state.users[idx].password;
       recordAudit('USER_UPDATED', `Admin cập nhật tài khoản ${state.users[idx].email}`, actor.email);
-      saveState();
+      await saveState();
     },
 
     deleteUserByAdmin(userId) {
