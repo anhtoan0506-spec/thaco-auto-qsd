@@ -1265,6 +1265,10 @@
             <input type="text" id="plan-pull-tab" value="${esc(defaultTab)}" placeholder="Tên tab (VD: TOÀN QUỐC)" style="width:130px;padding:6px 9px;font-size:12.5px" />
             <input type="text" id="plan-pull-range" value="${esc(defaultRange)}" placeholder="Vùng ô (VD: BW1:DE250)" style="width:110px;padding:6px 9px;font-size:12.5px" />
             <button type="button" class="btn btn-sm btn-primary" id="btn-pull-plan-year" data-plan-pull-year="${planYear}">↓ Kéo Kế hoạch ${planYear} về App</button>
+            <label class="btn btn-sm btn-success" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
+              📤 Tải file Excel (.xlsx)
+              <input type="file" id="plan-excel-upload-group" data-plan-excel-year="${planYear}" accept=".xlsx,.csv" style="display:none" />
+            </label>
           </div>
         ` : ''}
         ${renderAnnualTable(`KẾ HOẠCH ${planYear} — ${regionTitle}`, 'annual-banner-plan', ann.plan, true, isGlobalAdmin, planYear)}
@@ -1350,6 +1354,10 @@
           <input type="text" id="co-plan-pull-tab" value="${esc(defaultTab)}" placeholder="Tên tab (VD: ${esc(co.name)})" style="width:165px;padding:6px 9px;font-size:12.5px" />
           <input type="text" id="co-plan-pull-range" value="BW1:DE120" placeholder="Vùng ô (VD: BW1:DE120)" style="width:105px;padding:6px 9px;font-size:12.5px" />
           <button type="button" class="btn btn-sm btn-primary" id="btn-pull-company-plan" data-co-plan-id="${esc(co.id)}" data-co-plan-year="${planYear}">↓ Kéo Kế hoạch ${planYear}</button>
+          <label class="btn btn-sm btn-success" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
+            📤 Tải file Excel (.xlsx)
+            <input type="file" id="plan-excel-upload-company" data-co-excel-id="${esc(co.id)}" data-co-excel-year="${planYear}" accept=".xlsx,.csv" style="display:none" />
+          </label>
         </div>
         ${renderAnnualTable(`KẾ HOẠCH ${planYear} — ${co.name} (Nhấp vào ô tháng để nhập)`, 'annual-banner-plan', ann.plan, false, true, planYear)}
       `;
@@ -2122,6 +2130,10 @@
                     <td>
                       <div style="display:flex;gap:5px;flex-wrap:wrap">
                         <button type="button" class="btn btn-sm btn-success" data-import-co-link="${esc(c.id)}">📥 Import Link</button>
+                        <label class="btn btn-sm btn-primary" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0" title="Tải file Excel (.xlsx/.csv) chứa bảng Kế hoạch 2026/2027 (BW:DE)">
+                          📤 Excel KH
+                          <input type="file" data-import-co-excel="${esc(c.id)}" accept=".xlsx,.csv" style="display:none" />
+                        </label>
                         <button type="button" class="btn btn-sm btn-secondary" data-edit-sr="${esc(c.id)}">✏ Showroom</button>
                       </div>
                     </td>
@@ -3022,6 +3034,23 @@
       }
     });
 
+    const coExcelInp = document.getElementById('plan-excel-upload-company');
+    if (coExcelInp) coExcelInp.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const coId = coExcelInp.dataset.coExcelId;
+      const planYear = Number(coExcelInp.dataset.coExcelYear) || 2026;
+      try {
+        toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+        const res = await window.SheetSync.importCompanyPlanFromExcelFile(coId, file, planYear);
+        toast(`Đã import Excel "${res.fileName}" (${res.sheetName}): Kế hoạch ${res.planYears.join('/')} (${res.planBrands} TH, ${res.planModels} Dòng xe, ${res.planShowrooms} Showroom)!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        coExcelInp.value = '';
+      }
+    });
+
     const pullPlanBtn = document.getElementById('btn-pull-plan-year');
     if (pullPlanBtn) pullPlanBtn.addEventListener('click', async () => {
       const planYear = Number(pullPlanBtn.dataset.planPullYear) || 2026;
@@ -3039,6 +3068,22 @@
       } finally {
         pullPlanBtn.disabled = false;
         pullPlanBtn.textContent = orig;
+      }
+    });
+
+    const grpExcelInp = document.getElementById('plan-excel-upload-group');
+    if (grpExcelInp) grpExcelInp.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const planYear = Number(grpExcelInp.dataset.planExcelYear) || 2026;
+      try {
+        toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+        const res = await window.SheetSync.importGroupPlanFromExcelFile(file, planYear);
+        toast(`Đã import Excel "${res.fileName}" (${res.sheetName}): ${res.matchedBrands} Thương hiệu, ${res.matchedModels} Dòng xe & ${res.matchedCompanies} Công ty!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        grpExcelInp.value = '';
       }
     });
 
@@ -3160,6 +3205,25 @@
         } finally {
           btn.disabled = false;
           btn.textContent = orig;
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-import-co-excel]').forEach((inp) => {
+      inp.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const cid = inp.dataset.importCoExcel;
+        const scope = document.getElementById('import-year-scope')?.value || '2026';
+        const targetYear = scope === '2027' ? 2027 : 2026;
+        try {
+          toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+          const res = await window.SheetSync.importCompanyPlanFromExcelFile(cid, file, targetYear);
+          toast(`Import Excel thành công ("${res.fileName}" · ${res.sheetName}): Kế hoạch ${res.planYears.join('/')} — ${res.planBrands} TH, ${res.planModels} Dòng xe, ${res.planShowrooms} Showroom!`, 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          inp.value = '';
         }
       });
     });

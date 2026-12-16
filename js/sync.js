@@ -1283,6 +1283,320 @@
         linkCount: urls.length,
         sheetMode: mode
       };
+    },
+
+    // ---------- IMPORT COMPANY KẾ HOẠCH 2026/2027 FROM EXCEL (.xlsx / .csv) ----------
+    async importCompanyPlanFromExcelFile(companyId, file, targetYear = 2026) {
+      if (!window.XlsxReader) throw new Error('Thiếu module đọc file Excel (xlsx-reader.js).');
+      const state = window.AppStore.getState();
+      const co = state.companies.find((c) => c.id === companyId);
+      if (!co) throw new Error('Không tìm thấy công ty.');
+
+      const wb = await window.XlsxReader.readWorkbook(file);
+      const sheet = window.XlsxReader.pickBestSheet(wb.sheets, ['BÁO CÁO', 'BAO CAO', co.name]);
+      if (!sheet) throw new Error('Không tìm thấy tab dữ liệu trong file Excel.');
+
+      const { matrix, detectedRange } = window.XlsxReader.extractPlanMatrixFromSheet(sheet, 1200);
+      if (!matrix || !matrix.length) throw new Error(`Sheet "${sheet.name}" không có dữ liệu.`);
+
+      const clean = (v) => String(v == null ? '' : v).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      const normName = (s) => clean(s).normalize('NFC').toUpperCase().replace(/HOÀ/g, 'HÒA').replace(/HOÁ/g, 'HÓA').replace(/\s+/g, ' ').trim();
+      const stripAccents = (s) => normName(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
+      const intNum = (v) => Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')) || 0;
+
+      const srAliases = {
+        'SR NGUYỄN OANH': 'SR GÒ VẤP', 'NGUYỄN OANH': 'SR GÒ VẤP',
+        'SR PHAN HUY ÍCH': 'SR GÒ VẤP', 'PHAN HUY ÍCH': 'SR GÒ VẤP',
+        'SR THUẬN AN': 'SR BÌNH DƯƠNG', 'THUẬN AN': 'SR BÌNH DƯƠNG',
+        'SR TDM': 'SR THỦ DẦU MỘT', 'TDM': 'SR THỦ DẦU MỘT'
+      };
+      const srMap = new Map();
+      (co.showrooms || []).forEach((sr) => {
+        const n = normName(sr);
+        srMap.set(n, sr);
+        if (n.startsWith('SR ')) srMap.set(n.slice(3).trim(), sr);
+      });
+      const resolveCanonicalShowroom = (rawTitle) => {
+        const lbl = normName(rawTitle);
+        if (!lbl) return '';
+        const aliasTarget = srAliases[lbl] || lbl;
+        return srMap.get(aliasTarget) || srMap.get(aliasTarget.replace(/^SR\s+/, '')) || clean(rawTitle);
+      };
+
+      const brandSet = new Set(['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI']);
+      const reportModels = {
+        KIA: ['Morning', 'Soluto', 'K3/Cerato', 'K5/Optima', 'Sonet', 'Seltos', 'CARENS', 'SPORTAGE', 'Sorento', 'Carnival', 'SEDONA', 'Xe Kia Khác'],
+        MAZDA: ['Mazda 2', 'Mazda 3', 'Mazda 6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'Xe Mazda Khác'],
+        PEUGEOT: ['Peugeot 2008', 'Peugeot 3008', 'Peugeot 5008', 'Peugeot 408', 'TRAVELLER', 'Xe Peugeot khác'],
+        BMW: ['3 Series', '4 Series', '5 SERIES', '7 SERIES', 'X3', 'X4', 'X5', 'X6', 'X7', 'Xe khác'],
+        MINI: ['MINI']
+      };
+      const modelMap = new Map();
+      Object.entries(reportModels).forEach(([brand, list]) => {
+        list.forEach((mLabel) => modelMap.set(normName(mLabel), { brand, label: mLabel }));
+      });
+      modelMap.set('XE BMW KHÁC', { brand: 'BMW', label: 'Xe khác' });
+
+      const monthColPairs = [
+        [1, 2], [3, 4], [5, 6],
+        [9, 10], [11, 12], [13, 14],
+        [17, 18], [19, 20], [21, 22],
+        [25, 26], [27, 28], [29, 30]
+      ];
+
+      const defaultYear = Number(targetYear) || 2026;
+      const blocks = [];
+      let cur = null;
+      let lastYear = defaultYear;
+
+      const isBannerRow = (row) => {
+        for (let c = 0; c < (row || []).length; c++) {
+          const m = stripAccents(row[c]).match(/KE\s*HOACH\s*(2026|2027)/);
+          if (m) return Number(m[1]);
+        }
+        return 0;
+      };
+      const looksLikeTableHeaderAt = (idx) => {
+        for (let k = idx; k <= Math.min(matrix.length - 1, idx + 2); k++) {
+          const c0 = stripAccents(matrix[k]?.[0]);
+          if (c0 === 'THUONG HIEU') return k;
+        }
+        return -1;
+      };
+
+      for (let r = 0; r < matrix.length; r++) {
+        const row = matrix[r] || [];
+        const bannerYr = isBannerRow(row);
+        if (bannerYr) {
+          lastYear = bannerYr;
+          let titleRow = -1;
+          let titleText = '';
+          for (let k = r + 1; k <= Math.min(matrix.length - 1, r + 3); k++) {
+            const c0 = clean(matrix[k]?.[0]);
+            const c0n = normName(c0);
+            if (!c0n) continue;
+            if (stripAccents(c0n) === 'THUONG HIEU') break;
+            titleRow = k;
+            titleText = c0;
+            break;
+          }
+          const tn = normName(titleText);
+          const isComp = !tn || tn === 'TỔNG' || tn.startsWith('TỔNG ') || tn === normName(co.name);
+          cur = { year: bannerYr, kind: isComp ? 'COMPANY' : 'SHOWROOM', showroom: isComp ? '' : resolveCanonicalShowroom(titleText), rows: [] };
+          blocks.push(cur);
+          if (titleRow > r) r = titleRow;
+          continue;
+        }
+        const c0Raw = clean(row[0]);
+        const c0Norm = normName(c0Raw);
+        if (c0Norm && stripAccents(c0Norm) !== 'THUONG HIEU' && !brandSet.has(c0Norm) && !modelMap.has(c0Norm)) {
+          if (looksLikeTableHeaderAt(r + 1) !== -1 && (c0Norm === 'TỔNG' || c0Norm.startsWith('SR ') || srMap.has(c0Norm) || srAliases[c0Norm])) {
+            const isComp = c0Norm === 'TỔNG' || c0Norm.startsWith('TỔNG ');
+            cur = { year: lastYear, kind: isComp ? 'COMPANY' : 'SHOWROOM', showroom: isComp ? '' : resolveCanonicalShowroom(c0Raw), rows: [] };
+            blocks.push(cur);
+            continue;
+          }
+        }
+        if (!cur) {
+          if (stripAccents(c0Norm) === 'THUONG HIEU') {
+            cur = { year: defaultYear, kind: 'COMPANY', showroom: '', rows: [] };
+            blocks.push(cur);
+          }
+          continue;
+        }
+        if (!c0Norm || stripAccents(c0Norm) === 'THUONG HIEU' || c0Norm === 'MUA' || c0Norm === 'KHĐ') continue;
+        cur.rows.push({ label: c0Norm, row });
+      }
+
+      const hasCompanyBlock = new Set(blocks.filter((b) => b.kind === 'COMPANY').map((b) => b.year));
+      const plansByYear = {};
+      const srModelsByYear = {};
+      const addP = (yr, scopeKey, buyArr, sellArr, kind) => {
+        if (!plansByYear[yr]) plansByYear[yr] = new Map();
+        const m = plansByYear[yr];
+        if (!m.has(scopeKey)) m.set(scopeKey, { buy: Array(12).fill(0), sell: Array(12).fill(0), kind });
+        const acc = m.get(scopeKey);
+        for (let i = 0; i < 12; i++) { acc.buy[i] += buyArr[i] || 0; acc.sell[i] += sellArr[i] || 0; }
+      };
+      const addSrM = (yr, srName, brand, modelLabel, buyArr, sellArr) => {
+        if (!srModelsByYear[yr]) srModelsByYear[yr] = new Map();
+        const k = `${companyId}:${srName}:${brand}:${modelLabel}`;
+        const m = srModelsByYear[yr];
+        if (!m.has(k)) m.set(k, { buy: Array(12).fill(0), sell: Array(12).fill(0) });
+        const acc = m.get(k);
+        for (let i = 0; i < 12; i++) { acc.buy[i] += buyArr[i] || 0; acc.sell[i] += sellArr[i] || 0; }
+      };
+
+      blocks.forEach((blk) => {
+        blk.rows.forEach(({ label, row }) => {
+          const buyArr = monthColPairs.map(([bc]) => intNum(row[bc]));
+          const sellArr = monthColPairs.map(([, sc]) => intNum(row[sc]));
+          if (blk.kind === 'COMPANY') {
+            if (label === 'TỔNG' || label.startsWith('TỔNG THACO')) addP(blk.year, `${companyId}:ALL`, buyArr, sellArr, 'total');
+            else if (brandSet.has(label)) {
+              addP(blk.year, `${companyId}:${label}`, buyArr, sellArr, 'brand');
+              if (label === 'MINI') addP(blk.year, `${companyId}:MINI:MINI`, buyArr, sellArr, 'model');
+            } else if (modelMap.has(label)) {
+              const info = modelMap.get(label);
+              addP(blk.year, `${companyId}:${info.brand}:${info.label}`, buyArr, sellArr, 'model');
+            } else {
+              const aliasTarget = srAliases[label] || label;
+              const canonicalSr = srMap.get(aliasTarget) || srMap.get(aliasTarget.replace(/^SR\s+/, ''));
+              if (canonicalSr) addP(blk.year, `${companyId}:SR:${canonicalSr}`, buyArr, sellArr, 'showroom');
+            }
+          } else if (blk.kind === 'SHOWROOM' && blk.showroom) {
+            if (label === 'TỔNG' || label.startsWith('TỔNG ')) {
+              addP(blk.year, `${companyId}:SR:${blk.showroom}`, buyArr, sellArr, 'showroom');
+              if (!hasCompanyBlock.has(blk.year)) addP(blk.year, `${companyId}:ALL`, buyArr, sellArr, 'total');
+            } else if (brandSet.has(label)) {
+              if (label === 'MINI') addSrM(blk.year, blk.showroom, 'MINI', 'MINI', buyArr, sellArr);
+              if (!hasCompanyBlock.has(blk.year)) {
+                addP(blk.year, `${companyId}:${label}`, buyArr, sellArr, 'brand');
+                if (label === 'MINI') addP(blk.year, `${companyId}:MINI:MINI`, buyArr, sellArr, 'model');
+              }
+            } else if (modelMap.has(label)) {
+              const info = modelMap.get(label);
+              addSrM(blk.year, blk.showroom, info.brand, info.label, buyArr, sellArr);
+              if (!hasCompanyBlock.has(blk.year)) addP(blk.year, `${companyId}:${info.brand}:${info.label}`, buyArr, sellArr, 'model');
+            }
+          }
+        });
+      });
+
+      let planBrands = 0, planModels = 0, planShowrooms = 0;
+      const planYears = [];
+      Object.entries(plansByYear).forEach(([yrStr, map]) => {
+        const yr = Number(yrStr);
+        if (!map || !map.size) return;
+        const batch = {};
+        map.forEach((val, scopeKey) => {
+          batch[scopeKey] = { buy: val.buy, sell: val.sell };
+          if (val.kind === 'brand') planBrands++;
+          else if (val.kind === 'model') planModels++;
+          else if (val.kind === 'showroom') planShowrooms++;
+        });
+        if (!batch[`${companyId}:ALL`]) {
+          const sumBuy = Array(12).fill(0), sumSell = Array(12).fill(0);
+          let anyBrand = false;
+          brandSet.forEach((br) => {
+            if (batch[`${companyId}:${br}`]) {
+              anyBrand = true;
+              for (let i = 0; i < 12; i++) { sumBuy[i] += batch[`${companyId}:${br}`].buy[i] || 0; sumSell[i] += batch[`${companyId}:${br}`].sell[i] || 0; }
+            }
+          });
+          if (anyBrand) batch[`${companyId}:ALL`] = { buy: sumBuy, sell: sumSell };
+        }
+        window.AppStore.setAnnualPlanBatch(yr, batch);
+        planYears.push(yr);
+      });
+
+      Object.entries(srModelsByYear).forEach(([yrStr, map]) => {
+        const yr = Number(yrStr);
+        if (!map || !map.size) return;
+        const srBatch = {};
+        map.forEach((val, k) => { srBatch[k] = { buy: val.buy, sell: val.sell }; });
+        if (typeof window.AppStore.setShowroomPlanBatch === 'function') {
+          window.AppStore.setShowroomPlanBatch(yr, srBatch);
+        }
+      });
+
+      if (!planYears.length) {
+        throw new Error(`Đã đọc file "${wb.fileName}" (sheet "${sheet.name}", vùng ${detectedRange}) nhưng không tìm thấy bảng Kế hoạch 2026/2027 (Thương hiệu / Dòng xe / Showroom).`);
+      }
+
+      window.AppStore.addSyncLog({
+        companyName: co.name,
+        direction: 'pull',
+        message: `Import Excel "${wb.fileName}" (sheet ${sheet.name}): Kế hoạch ${planYears.join('/')} (${planBrands} TH, ${planModels} Dòng xe, ${planShowrooms} Showroom).`
+      });
+      return { fileName: wb.fileName, sheetName: sheet.name, detectedRange, planYears, planBrands, planModels, planShowrooms };
+    },
+
+    // ---------- IMPORT GROUP KẾ HOẠCH 2026/2027 FROM EXCEL (.xlsx / .csv) ----------
+    async importGroupPlanFromExcelFile(file, targetYear = 2026) {
+      if (!window.XlsxReader) throw new Error('Thiếu module đọc file Excel (xlsx-reader.js).');
+      const planYear = Number(targetYear) || 2026;
+      const wb = await window.XlsxReader.readWorkbook(file);
+      const sheet = window.XlsxReader.pickBestSheet(wb.sheets, ['TOÀN QUỐC', 'TOAN QUOC', 'BÁO CÁO']);
+      if (!sheet) throw new Error('Không tìm thấy sheet dữ liệu trong file Excel.');
+
+      const { matrix, detectedRange } = window.XlsxReader.extractPlanMatrixFromSheet(sheet, 300);
+      if (!matrix || !matrix.length) throw new Error(`Sheet "${sheet.name}" không có dữ liệu.`);
+
+      const normName = (s) => String(s || '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .normalize('NFC')
+        .toUpperCase()
+        .replace(/HOÀ/g, 'HÒA')
+        .replace(/HOÁ/g, 'HÓA')
+        .replace(/ĐẮK LẮK|ĐĂK LĂK/g, 'ĐAK LAK')
+        .replace(/TP\.?\s*HCM/g, 'TP. HCM')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const intNum = (v) => Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')) || 0;
+
+      const state = window.AppStore.getState();
+      const compMap = new Map();
+      state.companies.forEach((c) => compMap.set(normName(c.name), c));
+      const brandSet = new Set(['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI']);
+      const reportModels = {
+        KIA: ['Morning', 'Soluto', 'K3/Cerato', 'K5/Optima', 'Sonet', 'Seltos', 'CARENS', 'SPORTAGE', 'Sorento', 'Carnival', 'SEDONA', 'Xe Kia Khác'],
+        MAZDA: ['Mazda 2', 'Mazda 3', 'Mazda 6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'Xe Mazda Khác'],
+        PEUGEOT: ['Peugeot 2008', 'Peugeot 3008', 'Peugeot 5008', 'Peugeot 408', 'TRAVELLER', 'Xe Peugeot khác'],
+        BMW: ['3 Series', '4 Series', '5 SERIES', '7 SERIES', 'X3', 'X4', 'X5', 'X6', 'X7', 'Xe khác'],
+        MINI: ['MINI']
+      };
+      const modelMap = new Map();
+      Object.entries(reportModels).forEach(([brand, list]) => {
+        list.forEach((mLabel) => modelMap.set(normName(mLabel), { brand, label: mLabel }));
+      });
+      modelMap.set('XE BMW KHÁC', { brand: 'BMW', label: 'Xe khác' });
+
+      const monthColPairs = [
+        [1, 2], [3, 4], [5, 6],
+        [9, 10], [11, 12], [13, 14],
+        [17, 18], [19, 20], [21, 22],
+        [25, 26], [27, 28], [29, 30]
+      ];
+
+      let matchedCompanies = 0, matchedBrands = 0, matchedModels = 0;
+      const batchPlans = {};
+      matrix.forEach((r) => {
+        if (!r || !r.length) return;
+        const label = normName(r[0]);
+        if (!label || label.startsWith('TỔNG') || label === 'THƯƠNG HIỆU' || label.startsWith('KẾ HOẠCH ')) return;
+        const buyArr = monthColPairs.map(([bc]) => intNum(r[bc]));
+        const sellArr = monthColPairs.map(([, sc]) => intNum(r[sc]));
+        let scopeKey = null;
+        if (brandSet.has(label)) {
+          scopeKey = `GROUP:${label}`;
+          matchedBrands++;
+          if (label === 'MINI') {
+            batchPlans['GROUP:MINI:MINI'] = { buy: buyArr, sell: sellArr };
+            matchedModels++;
+          }
+        } else if (compMap.has(label)) {
+          scopeKey = `${compMap.get(label).id}:ALL`;
+          matchedCompanies++;
+        } else if (modelMap.has(label)) {
+          const info = modelMap.get(label);
+          scopeKey = `GROUP:${info.brand}:${info.label}`;
+          matchedModels++;
+        }
+        if (scopeKey) batchPlans[scopeKey] = { buy: buyArr, sell: sellArr };
+      });
+
+      if (matchedCompanies === 0 && matchedBrands === 0) {
+        throw new Error(`Đã đọc file "${wb.fileName}" (sheet "${sheet.name}", vùng ${detectedRange}) nhưng không tìm thấy tên Thương hiệu hoặc 21 Công ty.`);
+      }
+
+      window.AppStore.setAnnualPlanBatch(planYear, batchPlans);
+      window.AppStore.addSyncLog({
+        companyName: `Kế hoạch ${planYear}`,
+        direction: 'pull',
+        message: `Import Excel "${wb.fileName}" (sheet ${sheet.name}): ${matchedBrands} Thương hiệu, ${matchedModels} Dòng xe & ${matchedCompanies} Công ty.`
+      });
+      return { fileName: wb.fileName, sheetName: sheet.name, detectedRange, planYear, matchedBrands, matchedModels, matchedCompanies };
     }
   };
 })();
