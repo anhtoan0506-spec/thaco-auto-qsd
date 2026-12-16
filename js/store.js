@@ -859,8 +859,14 @@
       syncCloudMeta(['annualPlans']);
     },
 
-    setAnnualPlanBatch(year, planMap) {
+    setAnnualPlanBatch(year, planMap, replaceCompanyId = null) {
       if (!state.annualPlans) state.annualPlans = {};
+      if (replaceCompanyId) {
+        const prefix = `${year}:${replaceCompanyId}:`;
+        Object.keys(state.annualPlans).forEach((k) => {
+          if (k.startsWith(prefix)) delete state.annualPlans[k];
+        });
+      }
       Object.entries(planMap || {}).forEach(([scopeKey, val]) => {
         const key = `${year}:${scopeKey}`;
         state.annualPlans[key] = {
@@ -872,8 +878,14 @@
       syncCloudMeta(['annualPlans']);
     },
 
-    setShowroomPlanBatch(year, srPlanMap) {
+    setShowroomPlanBatch(year, srPlanMap, replaceCompanyId = null) {
       if (!state.showroomPlans) state.showroomPlans = {};
+      if (replaceCompanyId) {
+        const prefix = `${year}:${replaceCompanyId}:`;
+        Object.keys(state.showroomPlans).forEach((k) => {
+          if (k.startsWith(prefix)) delete state.showroomPlans[k];
+        });
+      }
       Object.entries(srPlanMap || {}).forEach(([srModelKey, val]) => {
         const key = `${year}:${srModelKey}`;
         state.showroomPlans[key] = {

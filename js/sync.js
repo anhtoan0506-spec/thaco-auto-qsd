@@ -845,7 +845,11 @@
       const stripAccents = (s) => normName(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
       const num = (v) => parsePriceMillion(v, false);
       const carPrice = (v) => parsePriceMillion(v, true);
-      const intNum = (v) => Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')) || 0;
+      const intNum = (v) => {
+        const s = clean(v);
+        if (!s || /[a-zA-ZÀ-ỹ]/.test(s)) return 0;
+        return Number(s.replace(/[^\d.-]/g, '')) || 0;
+      };
       const toIso = (d, m, y) => {
         const mon = Number(clean(m));
         const yr = Number(clean(y));
@@ -964,24 +968,34 @@
           const bannerYr = isBannerRow(row);
           if (bannerYr) {
             lastDetectedYear = bannerYr;
-            // Find the title cell right below the banner (e.g. BW2 = "TỔNG" or BW52 = "SR BÀ TRIỆU")
-            let titleRow = -1;
+            // 1. Check BW (row[0]) on the SAME row first (e.g. THACO AUTO HÀ NỘI puts SR name in BW and "KẾ HOẠCH 2026" in BX)
+            let titleRow = r;
             let titleText = '';
-            for (let k = r + 1; k <= Math.min(matrix.length - 1, r + 3); k++) {
-              const c0 = clean(matrix[k]?.[0]);
-              const c0n = normName(c0);
-              if (!c0n) continue;
-              if (c0n === 'THƯƠNG HIỆU' || stripAccents(c0n) === 'THUONG HIEU') break;
-              titleRow = k;
-              titleText = c0;
-              break;
+            const sameRowC0 = clean(row[0]);
+            const sameRowNorm = normName(sameRowC0);
+            const sameRowPlain = stripAccents(sameRowNorm);
+            if (sameRowNorm && !/KE\s*HOACH/.test(sameRowPlain) && sameRowPlain !== 'THUONG HIEU') {
+              titleText = sameRowC0;
+            } else {
+              // 2. Otherwise look right below the banner (r+1..r+3) for the title cell (e.g. BW2="TỔNG", BW52="SR BÀ TRIỆU")
+              for (let k = r + 1; k <= Math.min(matrix.length - 1, r + 3); k++) {
+                const c0 = clean(matrix[k]?.[0]);
+                const c0n = normName(c0);
+                if (!c0n) continue;
+                if (stripAccents(c0n) === 'THUONG HIEU') break;
+                titleRow = k;
+                titleText = c0;
+                break;
+              }
             }
             const titleNorm = normName(titleText);
-            const isCompanyBlock = !titleNorm || titleNorm === 'TỔNG' || titleNorm.startsWith('TỔNG ') || (co && titleNorm === normName(co.name));
+            const alreadyHasCompany = blocks.some((b) => b.year === bannerYr && b.kind === 'COMPANY');
+            const isExplicitTotal = titleNorm === 'TỔNG' || titleNorm.startsWith('TỔNG ') || (co && titleNorm === normName(co.name));
+            const isCompanyBlock = (!alreadyHasCompany && (!titleNorm || isExplicitTotal));
             cur = {
               year: bannerYr,
-              kind: isCompanyBlock ? 'COMPANY' : 'SHOWROOM',
-              showroom: isCompanyBlock ? '' : resolveCanonicalShowroom(titleText),
+              kind: isCompanyBlock ? 'COMPANY' : (titleNorm ? 'SHOWROOM' : 'SKIP'),
+              showroom: isCompanyBlock ? '' : (titleNorm ? resolveCanonicalShowroom(titleText) : ''),
               rows: []
             };
             blocks.push(cur);
@@ -995,7 +1009,8 @@
           if (c0Norm && c0Norm !== 'THƯƠNG HIỆU' && !brandSet.has(c0Norm) && !modelMap.has(c0Norm)) {
             const hdrIdx = looksLikeTableHeaderAt(r + 1);
             if (hdrIdx !== -1 && (c0Norm === 'TỔNG' || c0Norm.startsWith('SR ') || srMap.has(c0Norm) || srAliases[c0Norm])) {
-              const isCompanyBlock = c0Norm === 'TỔNG' || c0Norm.startsWith('TỔNG ');
+              const alreadyHasCompany = blocks.some((b) => b.year === lastDetectedYear && b.kind === 'COMPANY');
+              const isCompanyBlock = !alreadyHasCompany && (c0Norm === 'TỔNG' || c0Norm.startsWith('TỔNG '));
               cur = {
                 year: lastDetectedYear,
                 kind: isCompanyBlock ? 'COMPANY' : 'SHOWROOM',
@@ -1007,9 +1022,9 @@
             }
           }
 
-          if (!cur) {
+          if (!cur || cur.kind === 'SKIP') {
             // If sheet has no banner at all, start default COMPANY block when we hit THƯƠNG HIỆU
-            if (c0Norm === 'THƯƠNG HIỆU' || stripAccents(c0Norm) === 'THUONG HIEU') {
+            if (!cur && (c0Norm === 'THƯƠNG HIỆU' || stripAccents(c0Norm) === 'THUONG HIEU')) {
               cur = { year: 2026, kind: 'COMPANY', showroom: '', rows: [] };
               blocks.push(cur);
             }
@@ -1245,7 +1260,7 @@
             });
             if (anyBrand) batch[`${companyId}:ALL`] = { buy: sumBuy, sell: sumSell };
           }
-          window.AppStore.setAnnualPlanBatch(yr, batch);
+          window.AppStore.setAnnualPlanBatch(yr, batch, companyId);
           planYears.push(yr);
         });
 
@@ -1258,7 +1273,7 @@
             srBatch[key] = { buy: val.buy, sell: val.sell };
           });
           if (typeof window.AppStore.setShowroomPlanBatch === 'function') {
-            window.AppStore.setShowroomPlanBatch(yr, srBatch);
+            window.AppStore.setShowroomPlanBatch(yr, srBatch, companyId);
           }
         });
       }
@@ -1302,7 +1317,11 @@
       const clean = (v) => String(v == null ? '' : v).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
       const normName = (s) => clean(s).normalize('NFC').toUpperCase().replace(/HOÀ/g, 'HÒA').replace(/HOÁ/g, 'HÓA').replace(/\s+/g, ' ').trim();
       const stripAccents = (s) => normName(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
-      const intNum = (v) => Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')) || 0;
+      const intNum = (v) => {
+        const s = clean(v);
+        if (!s || /[a-zA-ZÀ-ỹ]/.test(s)) return 0;
+        return Number(s.replace(/[^\d.-]/g, '')) || 0;
+      };
 
       const srAliases = {
         'SR NGUYỄN OANH': 'SR GÒ VẤP', 'NGUYỄN OANH': 'SR GÒ VẤP',
@@ -1369,20 +1388,34 @@
         const bannerYr = isBannerRow(row);
         if (bannerYr) {
           lastYear = bannerYr;
-          let titleRow = -1;
+          let titleRow = r;
           let titleText = '';
-          for (let k = r + 1; k <= Math.min(matrix.length - 1, r + 3); k++) {
-            const c0 = clean(matrix[k]?.[0]);
-            const c0n = normName(c0);
-            if (!c0n) continue;
-            if (stripAccents(c0n) === 'THUONG HIEU') break;
-            titleRow = k;
-            titleText = c0;
-            break;
+          const sameRowC0 = clean(row[0]);
+          const sameRowNorm = normName(sameRowC0);
+          const sameRowPlain = stripAccents(sameRowNorm);
+          if (sameRowNorm && !/KE\s*HOACH/.test(sameRowPlain) && sameRowPlain !== 'THUONG HIEU') {
+            titleText = sameRowC0;
+          } else {
+            for (let k = r + 1; k <= Math.min(matrix.length - 1, r + 3); k++) {
+              const c0 = clean(matrix[k]?.[0]);
+              const c0n = normName(c0);
+              if (!c0n) continue;
+              if (stripAccents(c0n) === 'THUONG HIEU') break;
+              titleRow = k;
+              titleText = c0;
+              break;
+            }
           }
           const tn = normName(titleText);
-          const isComp = !tn || tn === 'TỔNG' || tn.startsWith('TỔNG ') || tn === normName(co.name);
-          cur = { year: bannerYr, kind: isComp ? 'COMPANY' : 'SHOWROOM', showroom: isComp ? '' : resolveCanonicalShowroom(titleText), rows: [] };
+          const alreadyHasComp = blocks.some((b) => b.year === bannerYr && b.kind === 'COMPANY');
+          const isExplicitTotal = tn === 'TỔNG' || tn.startsWith('TỔNG ') || tn === normName(co.name);
+          const isComp = !alreadyHasComp && (!tn || isExplicitTotal);
+          cur = {
+            year: bannerYr,
+            kind: isComp ? 'COMPANY' : (tn ? 'SHOWROOM' : 'SKIP'),
+            showroom: isComp ? '' : (tn ? resolveCanonicalShowroom(titleText) : ''),
+            rows: []
+          };
           blocks.push(cur);
           if (titleRow > r) r = titleRow;
           continue;
@@ -1391,14 +1424,15 @@
         const c0Norm = normName(c0Raw);
         if (c0Norm && stripAccents(c0Norm) !== 'THUONG HIEU' && !brandSet.has(c0Norm) && !modelMap.has(c0Norm)) {
           if (looksLikeTableHeaderAt(r + 1) !== -1 && (c0Norm === 'TỔNG' || c0Norm.startsWith('SR ') || srMap.has(c0Norm) || srAliases[c0Norm])) {
-            const isComp = c0Norm === 'TỔNG' || c0Norm.startsWith('TỔNG ');
+            const alreadyHasComp = blocks.some((b) => b.year === lastYear && b.kind === 'COMPANY');
+            const isComp = !alreadyHasComp && (c0Norm === 'TỔNG' || c0Norm.startsWith('TỔNG '));
             cur = { year: lastYear, kind: isComp ? 'COMPANY' : 'SHOWROOM', showroom: isComp ? '' : resolveCanonicalShowroom(c0Raw), rows: [] };
             blocks.push(cur);
             continue;
           }
         }
-        if (!cur) {
-          if (stripAccents(c0Norm) === 'THUONG HIEU') {
+        if (!cur || cur.kind === 'SKIP') {
+          if (!cur && stripAccents(c0Norm) === 'THUONG HIEU') {
             cur = { year: defaultYear, kind: 'COMPANY', showroom: '', rows: [] };
             blocks.push(cur);
           }
@@ -1486,7 +1520,7 @@
           });
           if (anyBrand) batch[`${companyId}:ALL`] = { buy: sumBuy, sell: sumSell };
         }
-        window.AppStore.setAnnualPlanBatch(yr, batch);
+        window.AppStore.setAnnualPlanBatch(yr, batch, companyId);
         planYears.push(yr);
       });
 
@@ -1496,7 +1530,7 @@
         const srBatch = {};
         map.forEach((val, k) => { srBatch[k] = { buy: val.buy, sell: val.sell }; });
         if (typeof window.AppStore.setShowroomPlanBatch === 'function') {
-          window.AppStore.setShowroomPlanBatch(yr, srBatch);
+          window.AppStore.setShowroomPlanBatch(yr, srBatch, companyId);
         }
       });
 
@@ -1533,7 +1567,11 @@
         .replace(/TP\.?\s*HCM/g, 'TP. HCM')
         .replace(/\s+/g, ' ')
         .trim();
-      const intNum = (v) => Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')) || 0;
+      const intNum = (v) => {
+        const s = clean(v);
+        if (!s || /[a-zA-ZÀ-ỹ]/.test(s)) return 0;
+        return Number(s.replace(/[^\d.-]/g, '')) || 0;
+      };
 
       const state = window.AppStore.getState();
       const compMap = new Map();
