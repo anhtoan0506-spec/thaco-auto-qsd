@@ -1,6 +1,59 @@
 // Clean V2 State Store (Isolated Companies + 1 Master Google Sheet)
 (function () {
   const STORAGE_KEY = 'thaco_used_car_v2_clean';
+  const STORAGE_META_KEY = 'thaco_used_car_v2_meta';
+  const IDB_NAME = 'thaco_used_car_db_v2';
+  const IDB_STORE = 'kv';
+  const IDB_STATE_KEY = 'state_v2';
+
+  function openStateDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbGetState() {
+    try {
+      const db = await openStateDb();
+      if (!db) return null;
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(IDB_STATE_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    } catch (err) {
+      console.warn('IndexedDB read warning:', err);
+      return null;
+    }
+  }
+
+  async function idbSaveState(snapshot) {
+    try {
+      const db = await openStateDb();
+      if (!db) return;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(snapshot, IDB_STATE_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (err) {
+      console.warn('IndexedDB write warning:', err);
+    }
+  }
 
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
@@ -364,18 +417,22 @@
   }
 
   function loadInitialState() {
+    let parsed = null;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_META_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.version === 2 && Array.isArray(parsed.leads) && Array.isArray(parsed.companies)) {
-          const migrated = migrateCompaniesIfNeeded(parsed);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-          return migrated;
+        const obj = JSON.parse(saved);
+        if (obj && obj.version === 2 && Array.isArray(obj.companies)) {
+          if (!Array.isArray(obj.leads)) obj.leads = [];
+          parsed = obj;
         }
       }
     } catch (err) {
-      console.warn('Resetting V2 state:', err);
+      console.warn('localStorage parse warning:', err);
+    }
+
+    if (parsed) {
+      return migrateCompaniesIfNeeded(parsed);
     }
 
     const base = deepClone(window.MASTER_DATA_V2);
@@ -404,6 +461,8 @@
   if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
   if (state.config && state.config.apiSecretKey === undefined) state.config.apiSecretKey = '';
   const listeners = new Set();
+  let idbHydrated = false;
+  let userMutatedBeforeHydrate = false;
 
   function recordAudit(action, detail, actorEmail) {
     if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
@@ -415,6 +474,26 @@
       detail: String(detail || '')
     });
     if (state.auditLogs.length > 200) state.auditLogs.length = 200;
+  }
+
+  function persistLocalMeta(curState) {
+    try {
+      const metaOnly = { ...curState, leads: [] };
+      localStorage.setItem(STORAGE_META_KEY, JSON.stringify(metaOnly));
+    } catch (err) {
+      console.warn('Meta persist warning:', err);
+    }
+    try {
+      const fullStr = JSON.stringify(curState);
+      if (fullStr.length < 4000000) {
+        localStorage.setItem(STORAGE_KEY, fullStr);
+      } else {
+        // Vượt ngưỡng 4MB của localStorage -> xóa bản cũ để tránh lưu nửa vời, dữ liệu đầy đủ đã nằm an toàn trong IndexedDB
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    }
   }
 
   // Tự động mã hóa toàn bộ mật khẩu dạng văn bản thuần (plaintext) sang PBKDF2-SHA256 (không làm mất tài khoản hiện có)
@@ -435,18 +514,46 @@
     }
     if (migratedAny) {
       recordAudit('SECURITY_UPGRADE', 'Tự động mã hóa mật khẩu tài khoản sang PBKDF2-SHA256 (100.000 vòng lặp)', 'system');
-      saveState();
+      saveStateInternal(false);
     }
   }
-  const passwordMigrationPromise = migratePlaintextPasswords().catch((err) => console.warn('Password migration note:', err));
 
-  function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (err) {
-      console.error('Persist error:', err);
+  async function hydrateFromIndexedDB() {
+    const idbState = await idbGetState();
+    if (!userMutatedBeforeHydrate && idbState && idbState.version === 2 && Array.isArray(idbState.companies)) {
+      const idbSavedAt = Number(idbState._savedAt || 0);
+      const localSavedAt = Number(state._savedAt || 0);
+      const idbHasMoreLeads = (idbState.leads || []).length > (state.leads || []).length;
+      if (idbHasMoreLeads || idbSavedAt >= localSavedAt) {
+        state = migrateCompaniesIfNeeded(idbState);
+        if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
+        if (state.config && state.config.apiSecretKey === undefined) state.config.apiSecretKey = '';
+      }
+    } else if (!idbState && (state.leads.length > 0 || Object.keys(state.annualPlans || {}).length > 0)) {
+      state._savedAt = Date.now();
+      await idbSaveState(state);
+    }
+    idbHydrated = true;
+    await migratePlaintextPasswords();
+    listeners.forEach((fn) => fn(state));
+  }
+  const passwordMigrationPromise = hydrateFromIndexedDB().catch((err) => {
+    idbHydrated = true;
+    console.warn('IndexedDB hydrate note:', err);
+  });
+
+  function saveStateInternal(isUserAction) {
+    if (isUserAction && !idbHydrated) userMutatedBeforeHydrate = true;
+    state._savedAt = Date.now();
+    persistLocalMeta(state);
+    if (idbHydrated || isUserAction) {
+      idbSaveState(state);
     }
     listeners.forEach((fn) => fn(state));
+  }
+
+  function saveState() {
+    saveStateInternal(true);
   }
 
   function resolveReportGroup(modelName) {
