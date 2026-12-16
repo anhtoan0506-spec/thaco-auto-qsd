@@ -76,14 +76,22 @@ async function resolveSheetGid(ssId, targetTab) {
     if (!htmlResp.ok) return null;
     const html = await htmlResp.text();
     const norm = (s) => String(s || '').normalize('NFC').trim().toUpperCase().replace(/\s+/g, ' ');
+    const stripAccents = (s) => norm(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
     const want = norm(targetTab);
+    const wantPlain = stripAccents(targetTab);
     const re = /name:\s*"([^"]+)",\s*pageUrl:[^}]+gid:\s*"(\d+)"/g;
     let m;
+    let fallbackGid = null;
     while ((m = re.exec(html)) !== null) {
       let tabTitle = m[1];
       try { tabTitle = JSON.parse(`"${tabTitle}"`); } catch {}
       if (norm(tabTitle) === want) return m[2];
+      const plainTitle = stripAccents(tabTitle);
+      if (!fallbackGid && (plainTitle === wantPlain || plainTitle.startsWith(wantPlain + ' '))) {
+        fallbackGid = m[2];
+      }
     }
+    return fallbackGid;
   } catch {}
   return null;
 }
@@ -131,26 +139,40 @@ export async function POST(request) {
     }, 400);
   }
   const ssId = match[1];
+  const rawMode = String(payload?.sheetMode || 'BOTH').trim().toUpperCase();
+  const sheetMode = ['BOTH', 'DATA_KH', 'BAO_CAO'].includes(rawMode) ? rawMode : 'BOTH';
 
   try {
-    const khRes = await fetchSheetCsv(ssId, 'DATA KH', 'B1:BC3000');
-    if (!khRes.ok) {
-      return jsonRes({ ok: false, error: khRes.error }, khRes.status || 502);
+    let dataKhRows = [];
+    if (sheetMode === 'BOTH' || sheetMode === 'DATA_KH') {
+      const khRes = await fetchSheetCsv(ssId, 'DATA KH', 'B1:BC3000');
+      if (!khRes.ok) {
+        return jsonRes({ ok: false, error: khRes.error }, khRes.status || 502);
+      }
+      dataKhRows = khRes.rows;
     }
 
     let baoCaoRows = [];
-    try {
-      const bcRes = await fetchSheetCsv(ssId, 'BÁO CÁO', 'A1:P55');
-      if (bcRes.ok) baoCaoRows = bcRes.rows;
-    } catch {
-      // Tab BÁO CÁO là tùy chọn
+    let baoCaoFullRows = [];
+    if (sheetMode === 'BOTH' || sheetMode === 'BAO_CAO') {
+      const bcRes = await fetchSheetCsv(ssId, 'BÁO CÁO', 'A1:EA120');
+      if (!bcRes.ok) {
+        if (sheetMode === 'BAO_CAO') {
+          return jsonRes({ ok: false, error: bcRes.error }, bcRes.status || 502);
+        }
+      } else {
+        baoCaoFullRows = bcRes.rows;
+        baoCaoRows = bcRes.rows.slice(0, 55).map((r) => (Array.isArray(r) ? r.slice(0, 16) : []));
+      }
     }
 
     return jsonRes({
       ok: true,
       spreadsheetId: ssId,
-      dataKh: khRes.rows,
-      baoCao: baoCaoRows
+      sheetMode,
+      dataKh: dataKhRows,
+      baoCao: baoCaoRows,
+      baoCaoFull: baoCaoFullRows
     });
   } catch (err) {
     return jsonRes({

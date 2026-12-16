@@ -2082,10 +2082,15 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">📥 Import Dữ liệu 2025, Thực hiện 2026 &amp; Chỉ tiêu 2026 từ 21 Link Google Sheets</h2>
-            <p class="muted">Dán <strong>1 link công ty</strong> hoặc <strong>nhiều link của từng Showroom (mỗi dòng 1 link — VD cho THACO AUTO TP. HCM)</strong> rồi bấm Import để gộp về tổng công ty</p>
+            <h2 class="panel-title">📥 Import Dữ liệu 2025, Thực hiện 2026 &amp; Kế hoạch 2026 từ 21 Link Google Sheets</h2>
+            <p class="muted">Chọn <strong>Sheet cần import</strong> (<strong>BÁO CÁO</strong> để kéo Kế hoạch 2026/2027 &amp; Chỉ tiêu, hoặc <strong>DATA KH</strong> để kéo hồ sơ KH), dán 1 link công ty hoặc nhiều link Showroom (mỗi dòng 1 link) rồi bấm Import</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="import-sheet-mode" style="padding:6px 10px;font-size:12.5px;font-weight:600;border-color:var(--thaco-navy)">
+              <option value="BOTH">Cả 2: DATA KH + BÁO CÁO</option>
+              <option value="BAO_CAO">Chỉ sheet BÁO CÁO (Kế hoạch 2026/2027 &amp; Chỉ tiêu)</option>
+              <option value="DATA_KH">Chỉ sheet DATA KH (Hồ sơ khách hàng)</option>
+            </select>
             <select id="import-year-scope" style="padding:6px 10px;font-size:12.5px">
               <option value="2026_2027">Năm 2026 &amp; 2027</option>
               <option value="2027">Chỉ năm 2027</option>
@@ -3135,12 +3140,21 @@
         const inp = document.querySelector(`[data-co-source-url="${cid}"]`);
         const url = inp ? inp.value.trim() : '';
         const scope = document.getElementById('import-year-scope')?.value || '2025_2026';
+        const sheetMode = document.getElementById('import-sheet-mode')?.value || 'BOTH';
         const orig = btn.textContent;
         btn.disabled = true;
         btn.textContent = '⏳ Đang đọc...';
         try {
-          const res = await window.SheetSync.importFromCompanyGoogleSheet(cid, url, scope);
-          toast(`Import thành công (${res.linkCount} link): +${res.added} mới, cập nhật ${res.updated} hồ sơ, ${res.targetCount} dòng chỉ tiêu!`, 'success');
+          const res = await window.SheetSync.importFromCompanyGoogleSheet(cid, url, scope, sheetMode);
+          const msgParts = [];
+          if (sheetMode !== 'BAO_CAO') msgParts.push(`+${res.added} mới, cập nhật ${res.updated} hồ sơ`);
+          if (sheetMode !== 'DATA_KH') {
+            if (res.planYears && res.planYears.length) {
+              msgParts.push(`Kế hoạch ${res.planYears.join('/')}: ${res.planBrands} TH, ${res.planModels} Dòng xe, ${res.planShowrooms} SR`);
+            }
+            if (res.targetCount) msgParts.push(`${res.targetCount} dòng chỉ tiêu tháng`);
+          }
+          toast(`Import thành công (${res.linkCount} link): ${msgParts.join(' · ') || 'Hoàn tất'}!`, 'success');
         } catch (err) {
           toast(err.message, 'error');
         } finally {
@@ -3154,6 +3168,7 @@
     if (importAllBtn) {
       importAllBtn.addEventListener('click', async () => {
         const scope = document.getElementById('import-year-scope')?.value || '2025_2026';
+        const sheetMode = document.getElementById('import-sheet-mode')?.value || 'BOTH';
         const targets = [];
         document.querySelectorAll('[data-co-source-url]').forEach((inp) => {
           const u = inp.value.trim();
@@ -3164,12 +3179,13 @@
           return;
         }
         importAllBtn.disabled = true;
-        let totalAdded = 0, totalErr = 0;
+        let totalAdded = 0, totalPlans = 0, totalErr = 0;
         for (let i = 0; i < targets.length; i++) {
           importAllBtn.textContent = `⏳ Đang import (${i + 1}/${targets.length})...`;
           try {
-            const r = await window.SheetSync.importFromCompanyGoogleSheet(targets[i].id, targets[i].url, scope);
-            totalAdded += r.added;
+            const r = await window.SheetSync.importFromCompanyGoogleSheet(targets[i].id, targets[i].url, scope, sheetMode);
+            totalAdded += r.added || 0;
+            if (r.planYears && r.planYears.length) totalPlans++;
           } catch (e) {
             totalErr++;
             toast(`Lỗi ${targets[i].id}: ${e.message}`, 'error');
@@ -3177,7 +3193,12 @@
         }
         importAllBtn.disabled = false;
         importAllBtn.textContent = '🚀 Import hàng loạt các Cty đã dán Link';
-        toast(`Hoàn tất import ${targets.length} công ty: +${totalAdded} hồ sơ mới${totalErr ? ` (${totalErr} lỗi)` : ''}.`, totalErr ? 'info' : 'success');
+        const summary = sheetMode === 'BAO_CAO'
+          ? `Đã cập nhật Kế hoạch từ BÁO CÁO cho ${totalPlans}/${targets.length} công ty`
+          : (sheetMode === 'DATA_KH'
+            ? `+${totalAdded} hồ sơ mới`
+            : `+${totalAdded} hồ sơ mới & Kế hoạch cho ${totalPlans} công ty`);
+        toast(`Hoàn tất import ${targets.length} công ty: ${summary}${totalErr ? ` (${totalErr} lỗi)` : ''}.`, totalErr ? 'info' : 'success');
       });
     }
 

@@ -811,8 +811,14 @@
       return { tabName: data.tabName, range: data.range || 'BW1:DE120', planYear, matchedBrands, matchedModels, matchedShowrooms };
     },
 
-    // ---------- IMPORT 2025, 2026 ACTUALS & 2026 TARGETS FROM 1 OR MULTIPLE GOOGLE SHEET LINKS ----------
-    async importFromCompanyGoogleSheet(companyId, rawSheetUrls, yearScope) {
+    // ---------- IMPORT 2025, 2026 ACTUALS & 2026 TARGETS/PLANS FROM 1 OR MULTIPLE GOOGLE SHEET LINKS ----------
+    async importFromCompanyGoogleSheet(companyId, rawSheetUrls, yearScope, sheetMode = 'BOTH') {
+      const mode = ['BOTH', 'DATA_KH', 'BAO_CAO'].includes(String(sheetMode || '').toUpperCase())
+        ? String(sheetMode).toUpperCase()
+        : 'BOTH';
+      const wantKh = mode === 'BOTH' || mode === 'DATA_KH';
+      const wantBc = mode === 'BOTH' || mode === 'BAO_CAO';
+
       const rawText = String(rawSheetUrls || '').trim();
       if (!rawText) throw new Error('Vui lòng dán ít nhất 1 Link Google Sheet của công ty / showroom.');
       window.AppStore.updateCompanySourceUrl(companyId, rawText);
@@ -825,9 +831,21 @@
         throw new Error('Link Google Sheet không hợp lệ. Vui lòng dán link dạng https://docs.google.com/spreadsheets/d/...');
       }
 
+      const state = window.AppStore.getState();
+      const co = state.companies.find((c) => c.id === companyId);
+
       const clean = (v) => String(v == null ? '' : v).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      const normName = (s) => clean(s)
+        .normalize('NFC')
+        .toUpperCase()
+        .replace(/HOÀ/g, 'HÒA')
+        .replace(/HOÁ/g, 'HÓA')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const stripAccents = (s) => normName(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
       const num = (v) => parsePriceMillion(v, false);
       const carPrice = (v) => parsePriceMillion(v, true);
+      const intNum = (v) => Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')) || 0;
       const toIso = (d, m, y) => {
         const mon = Number(clean(m));
         const yr = Number(clean(y));
@@ -836,147 +854,362 @@
         return `${yr}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       };
 
+      // Lookup maps for BÁO CÁO annual plan parsing (Brand, Model, Showroom)
+      const srAliases = {
+        'SR NGUYỄN OANH': 'SR GÒ VẤP',
+        'NGUYỄN OANH': 'SR GÒ VẤP',
+        'SR PHAN HUY ÍCH': 'SR GÒ VẤP',
+        'PHAN HUY ÍCH': 'SR GÒ VẤP',
+        'SR THUẬN AN': 'SR BÌNH DƯƠNG',
+        'THUẬN AN': 'SR BÌNH DƯƠNG',
+        'SR TDM': 'SR THỦ DẦU MỘT',
+        'TDM': 'SR THỦ DẦU MỘT'
+      };
+      const srMap = new Map();
+      ((co && co.showrooms) || []).forEach((sr) => {
+        const n = normName(sr);
+        srMap.set(n, sr);
+        if (n.startsWith('SR ')) srMap.set(n.slice(3).trim(), sr);
+      });
+      const brandSet = new Set(['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI']);
+      const reportModels = {
+        KIA: ['Morning', 'Soluto', 'K3/Cerato', 'K5/Optima', 'Sonet', 'Seltos', 'CARENS', 'SPORTAGE', 'Sorento', 'Carnival', 'SEDONA', 'Xe Kia Khác'],
+        MAZDA: ['Mazda 2', 'Mazda 3', 'Mazda 6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'Xe Mazda Khác'],
+        PEUGEOT: ['Peugeot 2008', 'Peugeot 3008', 'Peugeot 5008', 'Peugeot 408', 'TRAVELLER', 'Xe Peugeot khác'],
+        BMW: ['3 Series', '4 Series', '5 SERIES', '7 SERIES', 'X3', 'X4', 'X5', 'X6', 'X7', 'Xe khác'],
+        MINI: ['MINI']
+      };
+      const modelMap = new Map();
+      Object.entries(reportModels).forEach(([brand, list]) => {
+        list.forEach((mLabel) => modelMap.set(normName(mLabel), { brand, label: mLabel }));
+      });
+      modelMap.set('XE BMW KHÁC', { brand: 'BMW', label: 'Xe khác' });
+
+      const standardOffsets = [
+        [1, 2], [3, 4], [5, 6],
+        [9, 10], [11, 12], [13, 14],
+        [17, 18], [19, 20], [21, 22],
+        [25, 26], [27, 28], [29, 30]
+      ];
+
+      const detectPlanBlocks = (matrix) => {
+        const blocks = [];
+        const seenYears = new Set();
+        const maxScanRow = Math.min(16, matrix.length);
+        for (let r = 0; r < maxScanRow; r++) {
+          const row = matrix[r] || [];
+          for (let c = 0; c < row.length; c++) {
+            const plain = stripAccents(row[c]);
+            const m = plain.match(/KE\s*HOACH\s*(2026|2027)/);
+            if (!m) continue;
+            const yr = Number(m[1]);
+            if (seenYears.has(yr)) continue;
+
+            // Search rows r..r+4 around c-6..c+38 for THANG 1..THANG 12
+            let t1Col = -1;
+            const monthCols = new Map();
+            const cStart = Math.max(0, c - 6);
+            const cEnd = c + 40;
+            for (let hr = r; hr <= Math.min(matrix.length - 1, r + 4); hr++) {
+              const hRow = matrix[hr] || [];
+              for (let hc = cStart; hc <= Math.min(hRow.length - 1, cEnd); hc++) {
+                const hp = stripAccents(hRow[hc]);
+                const mm = hp.match(/^(?:THANG\s*|T)0?(\d{1,2})(?:\b|\/|$)/);
+                if (mm) {
+                  const mo = Number(mm[1]);
+                  if (mo >= 1 && mo <= 12 && !monthCols.has(mo)) {
+                    monthCols.set(mo, [hc, hc + 1]);
+                    if (mo === 1) t1Col = hc;
+                  }
+                }
+              }
+            }
+            if (t1Col === -1) {
+              // Fallback: check if c is the start of BW:DE or merged title at BX
+              t1Col = c + 1;
+            }
+            const labelCol = Math.max(0, t1Col - 1);
+            const pairs = [];
+            if (monthCols.size >= 10) {
+              for (let mo = 1; mo <= 12; mo++) {
+                pairs.push(monthCols.get(mo) || [labelCol + standardOffsets[mo - 1][0], labelCol + standardOffsets[mo - 1][1]]);
+              }
+            } else {
+              standardOffsets.forEach(([bOff, sOff]) => pairs.push([labelCol + bOff, labelCol + sOff]));
+            }
+            seenYears.add(yr);
+            blocks.push({ year: yr, labelCol, pairs, startRow: r + 1 });
+          }
+        }
+        // Fallback: standard BW1:DE120 (col 74 = BW) if no explicit header matched
+        if (!blocks.length && matrix.length > 5) {
+          const bwCol = 74;
+          let hasBwLabels = false;
+          for (let r = 0; r < Math.min(60, matrix.length); r++) {
+            const lbl = normName(matrix[r]?.[bwCol]);
+            if (brandSet.has(lbl) || lbl === 'TỔNG') {
+              hasBwLabels = true;
+              break;
+            }
+          }
+          if (hasBwLabels) {
+            blocks.push({
+              year: 2026,
+              labelCol: bwCol,
+              pairs: standardOffsets.map(([bOff, sOff]) => [bwCol + bOff, bwCol + sOff]),
+              startRow: 0
+            });
+          }
+        }
+        return blocks;
+      };
+
       const parsedLeads = [];
-      const aggregatedTargets = new Map(); // key: `${targetYear}-${targetMonth}:${companyId}:${br}:${label}`
+      const aggregatedTargets = new Map(); // key: `${targetYear}|${targetMonth}|${companyId}:${br}:${label}`
       const targetFields = ['tBuyKhqt', 'tBuyGdtd', 'tBuyKhd', 'tSellKhqt', 'tSellGdtd', 'tSellKhd', 'tSellXhd'];
+      const aggregatedPlansByYear = {}; // { [year]: Map<scopeKey, { buy: number[12], sell: number[12], kind }> }
+
+      const addPlanRow = (yr, scopeKey, buyArr, sellArr, kind) => {
+        if (!aggregatedPlansByYear[yr]) aggregatedPlansByYear[yr] = new Map();
+        const m = aggregatedPlansByYear[yr];
+        if (!m.has(scopeKey)) {
+          m.set(scopeKey, { buy: Array(12).fill(0), sell: Array(12).fill(0), kind });
+        }
+        const acc = m.get(scopeKey);
+        for (let i = 0; i < 12; i++) {
+          acc.buy[i] += buyArr[i] || 0;
+          acc.sell[i] += sellArr[i] || 0;
+        }
+      };
 
       for (let uIdx = 0; uIdx < urls.length; uIdx++) {
         const url = urls[uIdx];
         const resp = await fetch('/api/gsheet-import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sheetUrl: url })
+          body: JSON.stringify({ sheetUrl: url, sheetMode: mode })
         });
         const data = await safeReadJson(resp, `Link #${uIdx + 1}`);
         if (!resp.ok || !data.ok) {
           throw new Error(`Link #${uIdx + 1}: ${data.error || `HTTP ${resp.status}: Không thể đọc file Google Sheet.`}`);
         }
 
-        const rawRows = Array.isArray(data.dataKh) ? data.dataKh : [];
-        for (let i = 2; i < rawRows.length; i++) {
-          const r = rawRows[i];
-          if (!r || (!clean(r[1]) && !clean(r[6]))) continue;
-          const yr = clean(r[5]) || '2026';
-          if (yearScope === '2025' && yr !== '2025') continue;
-          if (yearScope === '2026' && yr !== '2026') continue;
-          if (yearScope === '2027' && yr !== '2027') continue;
-          if (yearScope === '2025_2026' && yr !== '2025' && yr !== '2026') continue;
-          if (yearScope === '2026_2027' && yr !== '2026' && yr !== '2027') continue;
+        if (wantKh) {
+          const rawRows = Array.isArray(data.dataKh) ? data.dataKh : [];
+          for (let i = 2; i < rawRows.length; i++) {
+            const r = rawRows[i];
+            if (!r || (!clean(r[1]) && !clean(r[6]))) continue;
+            const yr = clean(r[5]) || '2026';
+            if (yearScope === '2025' && yr !== '2025') continue;
+            if (yearScope === '2026' && yr !== '2026') continue;
+            if (yearScope === '2027' && yr !== '2027') continue;
+            if (yearScope === '2025_2026' && yr !== '2025' && yr !== '2026') continue;
+            if (yearScope === '2026_2027' && yr !== '2026' && yr !== '2027') continue;
 
-          const firstIso = toIso(r[3], r[4], yr);
-          const buyIso = toIso(r[26], r[27], yr);
-          const ctrIso = toIso(r[40], r[41], yr);
-          const invIso = toIso(r[42], r[43], yr);
+            const firstIso = toIso(r[3], r[4], yr);
+            const buyIso = toIso(r[26], r[27], yr);
+            const ctrIso = toIso(r[40], r[41], yr);
+            const invIso = toIso(r[42], r[43], yr);
 
-          parsedLeads.push({
-            showroom: clean(r[1]),
-            tvbh: clean(r[2]),
-            firstContactDate: firstIso,
-            customerName: clean(r[6]),
-            phone: clean(r[7]),
-            customerType: clean(r[8]),
-            transactionForm: clean(r[9]),
-            channel: clean(r[10]),
-            sellUsed: {
-              brand: clean(r[11]).toUpperCase(),
-              model: clean(r[12]),
-              version: clean(r[13]),
-              year: clean(r[14]),
-              color: clean(r[15]),
-              odo: clean(r[16]),
-              plate: clean(r[17]),
-              vin: clean(r[18]).toUpperCase(),
-              inspection: clean(r[19]),
-              expectedPrice: carPrice(r[20]),
-              marketPrice: carPrice(r[21]),
-              buyPrice: carPrice(r[22]),
-              refurbishCost: 0,
-              statusFirst: clean(r[24]).toUpperCase(),
-              statusLast: clean(r[25]).toUpperCase(),
-              buyDate: buyIso,
-              note: clean(r[28])
-            },
-            buyUsed: {
-              brand: clean(r[29]).toUpperCase(),
-              model: clean(r[30]),
-              version: clean(r[31]),
-              sourceType: clean(r[32]).toUpperCase(),
-              year: clean(r[33]),
-              color: clean(r[34]),
-              vin: clean(r[35]).toUpperCase(),
-              statusFirst: clean(r[37]).toUpperCase(),
-              statusLast: clean(r[38]).toUpperCase(),
-              contractDate: ctrIso,
-              invoiceDate: invIso,
-              invoicePrice: carPrice(r[44]),
-              note: clean(r[39])
-            },
-            buyNew: {
-              brand: clean(r[45]).toUpperCase(),
-              model: clean(r[46]),
-              version: clean(r[47]),
-              statusLast: clean(r[52]).toUpperCase(),
-              note: clean(r[53])
-            }
-          });
+            parsedLeads.push({
+              showroom: clean(r[1]),
+              tvbh: clean(r[2]),
+              firstContactDate: firstIso,
+              customerName: clean(r[6]),
+              phone: clean(r[7]),
+              customerType: clean(r[8]),
+              transactionForm: clean(r[9]),
+              channel: clean(r[10]),
+              sellUsed: {
+                brand: clean(r[11]).toUpperCase(),
+                model: clean(r[12]),
+                version: clean(r[13]),
+                year: clean(r[14]),
+                color: clean(r[15]),
+                odo: clean(r[16]),
+                plate: clean(r[17]),
+                vin: clean(r[18]).toUpperCase(),
+                inspection: clean(r[19]),
+                expectedPrice: carPrice(r[20]),
+                marketPrice: carPrice(r[21]),
+                buyPrice: carPrice(r[22]),
+                refurbishCost: 0,
+                statusFirst: clean(r[24]).toUpperCase(),
+                statusLast: clean(r[25]).toUpperCase(),
+                buyDate: buyIso,
+                note: clean(r[28])
+              },
+              buyUsed: {
+                brand: clean(r[29]).toUpperCase(),
+                model: clean(r[30]),
+                version: clean(r[31]),
+                sourceType: clean(r[32]).toUpperCase(),
+                year: clean(r[33]),
+                color: clean(r[34]),
+                vin: clean(r[35]).toUpperCase(),
+                statusFirst: clean(r[37]).toUpperCase(),
+                statusLast: clean(r[38]).toUpperCase(),
+                contractDate: ctrIso,
+                invoiceDate: invIso,
+                invoicePrice: carPrice(r[44]),
+                note: clean(r[39])
+              },
+              buyNew: {
+                brand: clean(r[45]).toUpperCase(),
+                model: clean(r[46]),
+                version: clean(r[47]),
+                statusLast: clean(r[52]).toUpperCase(),
+                note: clean(r[53])
+              }
+            });
+          }
         }
 
-        // Parse & SUM BAO CAO monthly targets across multiple Showroom links
-        const bcRows = Array.isArray(data.baoCao) ? data.baoCao : [];
-        if (bcRows.length > 6) {
-          const targetMonth = Number(clean(bcRows[0]?.[13])) || (new Date().getMonth() + 1);
-          const targetYear = 2026;
-          const brandMap = {
-            Morning: 'KIA', Soluto: 'KIA', 'K3/Cerato': 'KIA', 'K5/Optima': 'KIA', Sonet: 'KIA', Seltos: 'KIA',
-            CARENS: 'KIA', SPORTAGE: 'KIA', Sorento: 'KIA', Carnival: 'KIA', Sedona: 'KIA', 'Xe Kia Khác': 'KIA',
-            'Mazda 2': 'MAZDA', 'Mazda 3': 'MAZDA', 'Mazda 6': 'MAZDA', 'CX-3': 'MAZDA', 'CX-30': 'MAZDA', 'CX-5': 'MAZDA', 'CX-8': 'MAZDA', 'Xe Mazda Khác': 'MAZDA',
-            'Peugeot 2008': 'PEUGEOT', 'Peugeot 3008': 'PEUGEOT', 'Peugeot 5008': 'PEUGEOT', 'Peugeot 408': 'PEUGEOT', Traveller: 'PEUGEOT', 'Xe Peugeot khác': 'PEUGEOT',
-            '3 Series': 'BMW', '4 Series': 'BMW', '5 SERIES': 'BMW', '7 SERIES': 'BMW', X3: 'BMW', X4: 'BMW', X5: 'BMW', X6: 'BMW', X7: 'BMW', 'Xe BMW Khác': 'BMW'
-          };
-          const skip = new Set(['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI', 'TỔNG', '']);
-          for (let i = 6; i < Math.min(48, bcRows.length); i++) {
-            const row = bcRows[i];
-            const label = clean(row[0]);
-            if (skip.has(label)) continue;
-            const vals = {
-              tBuyKhqt: num(row[8]), tBuyGdtd: num(row[9]), tBuyKhd: num(row[10]),
-              tSellKhqt: num(row[11]), tSellGdtd: num(row[12]), tSellKhd: num(row[13]), tSellXhd: num(row[14])
+        if (wantBc) {
+          // 1. Parse & SUM BAO CAO monthly real-time targets (A1:P55)
+          const bcRows = Array.isArray(data.baoCao) ? data.baoCao : [];
+          if (bcRows.length > 6) {
+            const targetMonth = Number(clean(bcRows[0]?.[13])) || (new Date().getMonth() + 1);
+            const targetYear = 2026;
+            const brandMap = {
+              Morning: 'KIA', Soluto: 'KIA', 'K3/Cerato': 'KIA', 'K5/Optima': 'KIA', Sonet: 'KIA', Seltos: 'KIA',
+              CARENS: 'KIA', SPORTAGE: 'KIA', Sorento: 'KIA', Carnival: 'KIA', Sedona: 'KIA', 'Xe Kia Khác': 'KIA',
+              'Mazda 2': 'MAZDA', 'Mazda 3': 'MAZDA', 'Mazda 6': 'MAZDA', 'CX-3': 'MAZDA', 'CX-30': 'MAZDA', 'CX-5': 'MAZDA', 'CX-8': 'MAZDA', 'Xe Mazda Khác': 'MAZDA',
+              'Peugeot 2008': 'PEUGEOT', 'Peugeot 3008': 'PEUGEOT', 'Peugeot 5008': 'PEUGEOT', 'Peugeot 408': 'PEUGEOT', Traveller: 'PEUGEOT', 'Xe Peugeot khác': 'PEUGEOT',
+              '3 Series': 'BMW', '4 Series': 'BMW', '5 SERIES': 'BMW', '7 SERIES': 'BMW', X3: 'BMW', X4: 'BMW', X5: 'BMW', X6: 'BMW', X7: 'BMW', 'Xe BMW Khác': 'BMW'
             };
-            const sumRow = targetFields.reduce((s, k) => s + vals[k], 0);
-            if (sumRow > 0) {
-              const br = brandMap[label] || 'KIA';
-              const tKey = `${targetYear}|${targetMonth}|${companyId}:${br}:${label}`;
-              if (!aggregatedTargets.has(tKey)) {
-                aggregatedTargets.set(tKey, {
-                  year: targetYear, month: targetMonth, scopeKey: `${companyId}:${br}:${label}`,
-                  tBuyKhqt: 0, tBuyGdtd: 0, tBuyKhd: 0, tSellKhqt: 0, tSellGdtd: 0, tSellKhd: 0, tSellXhd: 0
-                });
+            const skip = new Set(['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI', 'TỔNG', '']);
+            for (let i = 6; i < Math.min(48, bcRows.length); i++) {
+              const row = bcRows[i];
+              const label = clean(row[0]);
+              if (skip.has(label)) continue;
+              const vals = {
+                tBuyKhqt: num(row[8]), tBuyGdtd: num(row[9]), tBuyKhd: num(row[10]),
+                tSellKhqt: num(row[11]), tSellGdtd: num(row[12]), tSellKhd: num(row[13]), tSellXhd: num(row[14])
+              };
+              const sumRow = targetFields.reduce((s, k) => s + vals[k], 0);
+              if (sumRow > 0) {
+                const br = brandMap[label] || 'KIA';
+                const tKey = `${targetYear}|${targetMonth}|${companyId}:${br}:${label}`;
+                if (!aggregatedTargets.has(tKey)) {
+                  aggregatedTargets.set(tKey, {
+                    year: targetYear, month: targetMonth, scopeKey: `${companyId}:${br}:${label}`,
+                    tBuyKhqt: 0, tBuyGdtd: 0, tBuyKhd: 0, tSellKhqt: 0, tSellGdtd: 0, tSellKhd: 0, tSellXhd: 0
+                  });
+                }
+                const acc = aggregatedTargets.get(tKey);
+                targetFields.forEach((k) => { acc[k] += vals[k]; });
               }
-              const acc = aggregatedTargets.get(tKey);
-              targetFields.forEach((k) => { acc[k] += vals[k]; });
             }
+          }
+
+          // 2. Parse & SUM BAO CAO Annual Plan blocks (KẾ HOẠCH 2026 / 2027)
+          const bcFull = Array.isArray(data.baoCaoFull) && data.baoCaoFull.length ? data.baoCaoFull : bcRows;
+          if (bcFull.length > 4) {
+            const planBlocks = detectPlanBlocks(bcFull);
+            planBlocks.forEach((blk) => {
+              if (yearScope === '2026' && blk.year !== 2026) return;
+              if (yearScope === '2027' && blk.year !== 2027) return;
+              for (let r = blk.startRow; r < bcFull.length; r++) {
+                const row = bcFull[r];
+                if (!row || !row.length) continue;
+                let label = normName(row[blk.labelCol]);
+                if (!label && blk.labelCol > 0) label = normName(row[0]);
+                if (!label || label === 'THƯƠNG HIỆU' || label.startsWith('KẾ HOẠCH ') || label.startsWith('CÁC SHOWROOM') || label.startsWith('CAC SHOWROOM')) continue;
+
+                const buyArr = blk.pairs.map(([bc]) => intNum(row[bc]));
+                const sellArr = blk.pairs.map(([, sc]) => intNum(row[sc]));
+
+                if (label === 'TỔNG' || label.startsWith('TỔNG THACO')) {
+                  addPlanRow(blk.year, `${companyId}:ALL`, buyArr, sellArr, 'total');
+                } else if (brandSet.has(label)) {
+                  addPlanRow(blk.year, `${companyId}:${label}`, buyArr, sellArr, 'brand');
+                  if (label === 'MINI') {
+                    addPlanRow(blk.year, `${companyId}:MINI:MINI`, buyArr, sellArr, 'model');
+                  }
+                } else if (modelMap.has(label)) {
+                  const info = modelMap.get(label);
+                  addPlanRow(blk.year, `${companyId}:${info.brand}:${info.label}`, buyArr, sellArr, 'model');
+                } else {
+                  const aliasTarget = srAliases[label] || label;
+                  const canonicalSr = srMap.get(aliasTarget) || srMap.get(aliasTarget.replace(/^SR\s+/, ''));
+                  if (canonicalSr) {
+                    addPlanRow(blk.year, `${companyId}:SR:${canonicalSr}`, buyArr, sellArr, 'showroom');
+                  }
+                }
+              }
+            });
           }
         }
       }
 
-      const leadRes = window.AppStore.mergeImportedCompanyLeads(companyId, parsedLeads);
+      const leadRes = wantKh ? window.AppStore.mergeImportedCompanyLeads(companyId, parsedLeads) : { added: 0, updated: 0 };
 
       let targetCount = 0;
-      aggregatedTargets.forEach((t) => {
-        window.AppStore.setTargetOrForecast(t.year, t.month, t.scopeKey, {
-          tBuyKhqt: t.tBuyKhqt, tBuyGdtd: t.tBuyGdtd, tBuyKhd: t.tBuyKhd,
-          tSellKhqt: t.tSellKhqt, tSellGdtd: t.tSellGdtd, tSellKhd: t.tSellKhd, tSellXhd: t.tSellXhd
+      if (wantBc) {
+        aggregatedTargets.forEach((t) => {
+          window.AppStore.setTargetOrForecast(t.year, t.month, t.scopeKey, {
+            tBuyKhqt: t.tBuyKhqt, tBuyGdtd: t.tBuyGdtd, tBuyKhd: t.tBuyKhd,
+            tSellKhqt: t.tSellKhqt, tSellGdtd: t.tSellGdtd, tSellKhd: t.tSellKhd, tSellXhd: t.tSellXhd
+          });
+          targetCount++;
         });
-        targetCount++;
-      });
+      }
 
-      const co = window.AppStore.getState().companies.find((c) => c.id === companyId);
+      let planBrands = 0, planModels = 0, planShowrooms = 0;
+      const planYears = [];
+      if (wantBc) {
+        Object.entries(aggregatedPlansByYear).forEach(([yrStr, map]) => {
+          const yr = Number(yrStr);
+          if (!map || !map.size) return;
+          const batch = {};
+          map.forEach((val, scopeKey) => {
+            batch[scopeKey] = { buy: val.buy, sell: val.sell };
+            if (val.kind === 'brand') planBrands++;
+            else if (val.kind === 'model') planModels++;
+            else if (val.kind === 'showroom') planShowrooms++;
+          });
+          // Ensure company ALL row exists if Brands were imported
+          if (!batch[`${companyId}:ALL`]) {
+            const sumBuy = Array(12).fill(0);
+            const sumSell = Array(12).fill(0);
+            let anyBrand = false;
+            brandSet.forEach((br) => {
+              if (batch[`${companyId}:${br}`]) {
+                anyBrand = true;
+                for (let i = 0; i < 12; i++) {
+                  sumBuy[i] += batch[`${companyId}:${br}`].buy[i] || 0;
+                  sumSell[i] += batch[`${companyId}:${br}`].sell[i] || 0;
+                }
+              }
+            });
+            if (anyBrand) batch[`${companyId}:ALL`] = { buy: sumBuy, sell: sumSell };
+          }
+          window.AppStore.setAnnualPlanBatch(yr, batch);
+          planYears.push(yr);
+        });
+      }
+
+      const modeLabel = mode === 'BAO_CAO' ? 'Chỉ BÁO CÁO' : (mode === 'DATA_KH' ? 'Chỉ DATA KH' : 'DATA KH + BÁO CÁO');
+      const parts = [];
+      if (wantKh) parts.push(`+${leadRes.added} mới, cập nhật ${leadRes.updated} hồ sơ`);
+      if (wantBc && planYears.length) parts.push(`Kế hoạch ${planYears.join('/')}: ${planBrands} TH, ${planModels} Dòng xe, ${planShowrooms} SR`);
+      if (wantBc && targetCount) parts.push(`${targetCount} dòng chỉ tiêu tháng`);
       window.AppStore.addSyncLog({
         companyName: co ? co.name : companyId,
         direction: 'pull',
-        message: `Import từ ${urls.length} link (${yearScope}): +${leadRes.added} mới, cập nhật ${leadRes.updated} hồ sơ, ${targetCount} dòng chỉ tiêu.`
+        message: `Import [${modeLabel}] từ ${urls.length} link (${yearScope}): ${parts.join(' · ') || 'Không có dữ liệu mới'}.`
       });
-      return { ...leadRes, targetCount, linkCount: urls.length };
+      return {
+        ...leadRes,
+        targetCount,
+        planYears,
+        planBrands,
+        planModels,
+        planShowrooms,
+        linkCount: urls.length,
+        sheetMode: mode
+      };
     }
   };
 })();
