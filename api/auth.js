@@ -187,14 +187,15 @@ export async function POST(request) {
       const { email, password } = validateEmailAndPwd(body.email, body.password);
       validateStrongPwd(password);
       const fullName = String(body.fullName || '').trim();
-      const companyId = String(body.companyId || '').trim();
-      const companyName = String(body.companyName || '').trim() || companyId;
       if (!fullName) return jsonRes({ ok: false, error: 'Vui lòng nhập họ tên.' }, 400);
       const exists = await sql`SELECT id FROM app_users WHERE LOWER(email) = ${email} LIMIT 1`;
       if (exists.length) return jsonRes({ ok: false, error: 'Email này đã tồn tại trong hệ thống.' }, 409);
 
-      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
-      const normRole = allowedRoles.includes(body.role) ? body.role : 'COMPANY_SUB';
+      const allowedRoles = ['ADMIN', 'REGION_ADMIN', 'COMPANY_ADMIN', 'COMPANY_MAIN', 'COMPANY_SUB'];
+      let normRole = allowedRoles.includes(body.role) ? body.role : 'COMPANY_SUB';
+      if (normRole === 'COMPANY_MAIN') normRole = 'COMPANY_ADMIN';
+      const companyId = normRole === 'ADMIN' ? 'ADMIN' : String(body.companyId || '').trim();
+      const companyName = normRole === 'ADMIN' ? 'KHỐI BÁN LẺ' : (String(body.companyName || '').trim() || companyId);
       const hashed = hashPasswordServer(password);
       const id = 'USR-' + String(Date.now()).slice(-6);
       const inserted = await sql`
@@ -214,7 +215,10 @@ export async function POST(request) {
       const u = existing[0];
 
       const nextStatus = patch.status || u.status;
-      const nextRole = patch.role || u.role;
+      let nextRole = patch.role || u.role;
+      if (nextRole === 'COMPANY_MAIN') nextRole = 'COMPANY_ADMIN';
+      const nextCoId = nextRole === 'ADMIN' ? 'ADMIN' : u.company_id;
+      const nextCoName = nextRole === 'ADMIN' ? 'KHỐI BÁN LẺ' : u.company_name;
       let nextHash = u.password_hash;
       let nextSalt = u.password_salt;
       let nextAlgo = u.hash_algo;
@@ -230,6 +234,7 @@ export async function POST(request) {
       const updated = await sql`
         UPDATE app_users
         SET status = ${nextStatus}, role = ${nextRole},
+            company_id = ${nextCoId}, company_name = ${nextCoName},
             password_hash = ${nextHash}, password_salt = ${nextSalt}, hash_algo = ${nextAlgo}
         WHERE id = ${userId}
         RETURNING *
@@ -243,11 +248,11 @@ export async function POST(request) {
 
     if (action === 'admin_delete_user') {
       const userId = String(body.userId || '').trim();
+      if (userId === 'USR-ADMIN' || userId === actor.id) {
+        return jsonRes({ ok: false, error: 'Không thể xóa tài khoản Admin gốc hoặc tài khoản đang đăng nhập.' }, 400);
+      }
       const existing = await sql`SELECT email, role FROM app_users WHERE id = ${userId} LIMIT 1`;
       if (!existing.length) return jsonRes({ ok: true });
-      if (existing[0].role === 'ADMIN') {
-        return jsonRes({ ok: false, error: 'Không thể xóa tài khoản Admin chính.' }, 400);
-      }
       await sql`DELETE FROM app_users WHERE id = ${userId}`;
       await recordServerAudit('USER_DELETED', `Admin xóa tài khoản ${existing[0].email}`, actor.email);
       return jsonRes({ ok: true });

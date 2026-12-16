@@ -1408,15 +1408,17 @@
     },
 
     async createApprovedUserByAdmin({ email, password, fullName, companyId, role }) {
-      const resolveUnit = (cid) => {
+      const resolveUnit = (cid, r) => {
+        if (r === 'ADMIN' || cid === 'ADMIN') return { id: 'ADMIN', name: 'KHỐI BÁN LẺ' };
         if (REGION_META[cid]) return { id: cid, name: REGION_META[cid].name };
         return state.companies.find((c) => c.id === cid) || null;
       };
+      const normRoleIn = role === 'COMPANY_MAIN' ? 'COMPANY_ADMIN' : role;
       if (IS_CLOUD_MODE) {
         const { email: normEmail, password: normPwd } = validateCredentials(email, password);
         validateStrongPassword(normPwd);
-        const unit = resolveUnit(companyId);
-        if (!unit) throw new Error('Vui lòng chọn Miền hoặc Công ty tỉnh thành.');
+        const unit = resolveUnit(companyId, normRoleIn);
+        if (!unit) throw new Error('Vui lòng chọn Đơn vị (Khối Bán Lẻ / Miền / Công ty).');
         const res = await cloudApi('/api/auth', {
           action: 'admin_create_user',
           email: normEmail,
@@ -1424,7 +1426,7 @@
           fullName: String(fullName || '').trim(),
           companyId: unit.id,
           companyName: unit.name,
-          role
+          role: normRoleIn
         });
         state.users.push(res.user);
         listeners.forEach((fn) => fn(state));
@@ -1442,10 +1444,10 @@
       if ((state.users || []).some((u) => u.email.toLowerCase() === normEmail)) {
         throw new Error('Email này đã tồn tại trong hệ thống.');
       }
-      const unit = resolveUnit(companyId);
-      if (!unit) throw new Error('Vui lòng chọn Miền hoặc Công ty tỉnh thành.');
-      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
-      const normRole = allowedRoles.includes(role) ? role : 'COMPANY_SUB';
+      const unit = resolveUnit(companyId, normRoleIn);
+      if (!unit) throw new Error('Vui lòng chọn Đơn vị (Khối Bán Lẻ / Miền / Công ty).');
+      const allowedRoles = ['ADMIN', 'REGION_ADMIN', 'COMPANY_ADMIN', 'COMPANY_SUB'];
+      const normRole = allowedRoles.includes(normRoleIn) ? normRoleIn : 'COMPANY_SUB';
       const hashed = await hashPasswordPBKDF2(normPwd);
       const u = {
         id: 'USR-' + String(Date.now()).slice(-6),
@@ -1499,7 +1501,7 @@
     deleteUserByAdmin(userId) {
       if (IS_CLOUD_MODE) {
         cloudApi('/api/auth', { action: 'admin_delete_user', userId }).then(() => {
-          state.users = (state.users || []).filter((u) => u.id !== userId || u.role === 'ADMIN');
+          state.users = (state.users || []).filter((u) => u.id !== userId || u.id === 'USR-ADMIN');
           listeners.forEach((fn) => fn(state));
         }).catch((err) => console.warn('Cloud delete user warning:', err.message));
         return;
@@ -1508,9 +1510,10 @@
       if (!actor || actor.role !== 'ADMIN') {
         throw new Error('Chỉ Tài khoản Admin mới có quyền xóa tài khoản.');
       }
+      if (userId === 'USR-ADMIN' || userId === actor.id) return;
       const target = (state.users || []).find((u) => u.id === userId);
-      state.users = (state.users || []).filter((u) => u.id !== userId || u.role === 'ADMIN');
-      if (target && target.role !== 'ADMIN') {
+      state.users = (state.users || []).filter((u) => u.id !== userId);
+      if (target) {
         recordAudit('USER_DELETED', `Admin xóa tài khoản ${target.email}`, actor.email);
       }
       saveState();

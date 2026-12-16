@@ -207,7 +207,7 @@
 
     const actingAsCompany = isAdminActingAsCompany(user);
 
-    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !actingAsCompany) {
+    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN' || user.role === 'COMPANY_MAIN') && !actingAsCompany) {
       const isGlobalAdmin = user.role === 'ADMIN';
       const isRegionAdmin = user.role === 'REGION_ADMIN';
       const regionCompanies = isRegionAdmin ? window.AppStore.getRegionCompaniesForUser(user) : [];
@@ -421,10 +421,10 @@
   function renderReportDateControls(user) {
     if (!user) return '';
     const acting = isAdminActingAsCompany(user);
-    const isDash = ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
-                   ((user.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'dashboard');
-    const isRpt = ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'report') ||
-                  ((user.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'report');
+    const isDash = ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN' || user.role === 'COMPANY_MAIN') && !acting && ui.adminTab === 'dashboard') ||
+                   (acting && ui.companyTab === 'dashboard');
+    const isRpt = ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN' || user.role === 'COMPANY_MAIN') && !acting && ui.adminTab === 'report') ||
+                  (acting && ui.companyTab === 'report');
     if (!isDash && !isRpt) return '';
 
     const activeMonth = isDash ? ui.dashboardMonth : ui.reportDate.month;
@@ -2494,10 +2494,10 @@
                   <td><strong>${esc(u.companyName)}</strong></td>
                   <td>
                     <select data-approve-role="${esc(u.id)}" style="padding:5px 8px;font-size:12.5px">
-                      <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>Tài khoản chính (Xem &amp; sửa toàn bộ Cty)</option>
+                      <option value="COMPANY_ADMIN" ${(u.role === 'COMPANY_ADMIN' || u.role === 'COMPANY_MAIN') ? 'selected' : ''}>Quản trị Công ty (Toàn bộ Cty: KH, Dashboard, Báo cáo, LN gộp, Chỉ tiêu)</option>
                       <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>Tài khoản TVBH (Chỉ xem &amp; sửa KH của mình)</option>
-                      <option value="COMPANY_ADMIN" ${u.role === 'COMPANY_ADMIN' ? 'selected' : ''}>Quản trị Công ty (Dashboard/BC/LN gộp + Nhập Chỉ tiêu Cty)</option>
                       <option value="REGION_ADMIN" ${u.role === 'REGION_ADMIN' ? 'selected' : ''}>Quản trị Miền (Quản lý Miền Bắc / Miền Nam)</option>
+                      <option value="ADMIN" ${u.role === 'ADMIN' ? 'selected' : ''}>Admin (Khối Bán Lẻ — Toàn quyền hệ thống)</option>
                     </select>
                   </td>
                   <td style="white-space:nowrap">${esc(String(u.createdAt || '').slice(0, 16).replace('T', ' '))}</td>
@@ -2536,8 +2536,9 @@
               <input type="text" id="au-pwd" required placeholder="VD: Thaco@26" />
             </label>
             <label>
-              <span>Miền / Công ty tỉnh thành *</span>
+              <span>Đơn vị (Khối Bán Lẻ / Miền / Công ty) *</span>
               <select id="au-company" required>
+                <option value="ADMIN">👑 Khối Bán Lẻ (Admin toàn hệ thống)</option>
                 <option value="REGION_NORTH">🗺 MIỀN BẮC (10 Công ty Phía Bắc)</option>
                 <option value="REGION_SOUTH">🗺 MIỀN NAM (11 Công ty Phía Nam)</option>
                 ${state.companies.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
@@ -2546,10 +2547,10 @@
             <label style="grid-column:span 2">
               <span>Loại tài khoản *</span>
               <select id="au-role" required>
-                <option value="COMPANY_MAIN">Tài khoản chính — Xem &amp; sửa toàn bộ khách hàng &amp; các tab của Công ty</option>
+                <option value="COMPANY_ADMIN">Quản trị Công ty — Xem &amp; sửa toàn bộ KH, Dashboard, Báo cáo, LN gộp &amp; Chỉ tiêu Cty</option>
                 <option value="COMPANY_SUB">Tài khoản TVBH — Chỉ xem &amp; chỉnh sửa khách hàng do chính mình nhập</option>
-                <option value="COMPANY_ADMIN">Quản trị Công ty — Xem Dashboard/Báo cáo/LN gộp &amp; Nhập Chỉ tiêu Cty mình</option>
                 <option value="REGION_ADMIN">Quản trị Miền — Quản lý toàn bộ 10 Cty Miền Bắc hoặc 11 Cty Miền Nam</option>
+                <option value="ADMIN">Admin (Khối Bán Lẻ) — Toàn quyền quản trị toàn hệ thống (tương tự admin@thaco.com.vn)</option>
               </select>
             </label>
             <div style="grid-column:span 2;display:flex;align-items:flex-end;justify-content:flex-end">
@@ -2578,14 +2579,12 @@
             <tbody>
               ${activeUsers.map((u) => {
                 const roleBadge = u.role === 'ADMIN'
-                  ? '<span class="badge badge-red">QUẢN TRỊ CHÍNH</span>'
+                  ? '<span class="badge badge-red">ADMIN (KHỐI BÁN LẺ)</span>'
                   : u.role === 'REGION_ADMIN'
                     ? '<span class="badge badge-blue">Quản trị Miền</span>'
-                    : u.role === 'COMPANY_ADMIN'
-                      ? '<span class="badge badge-blue">Quản trị Công ty</span>'
-                      : u.role === 'COMPANY_MAIN'
-                        ? '<span class="badge badge-green">Tài khoản chính</span>'
-                        : '<span class="badge badge-amber">TVBH (Chỉ KH của mình)</span>';
+                    : (u.role === 'COMPANY_ADMIN' || u.role === 'COMPANY_MAIN')
+                      ? '<span class="badge badge-green">Quản trị Công ty</span>'
+                      : '<span class="badge badge-amber">TVBH (Chỉ KH của mình)</span>';
                 const stBadge = u.status === 'approved'
                   ? '<span class="badge badge-green">Đang hoạt động</span>'
                   : u.status === 'locked'
@@ -2601,12 +2600,12 @@
                     <td>
                       <div style="display:flex;gap:5px;flex-wrap:wrap">
                         <button class="btn btn-sm btn-secondary" data-reset-pwd="${esc(u.id)}">🔑 Đổi MK</button>
-                        ${u.role !== 'ADMIN' ? `
+                        ${u.id !== 'USR-ADMIN' ? `
                           <select data-change-role="${esc(u.id)}" style="padding:4px 7px;font-size:12px">
-                            <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>TK Chính</option>
+                            <option value="COMPANY_ADMIN" ${(u.role === 'COMPANY_ADMIN' || u.role === 'COMPANY_MAIN') ? 'selected' : ''}>Quản trị Cty</option>
                             <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>TVBH</option>
-                            <option value="COMPANY_ADMIN" ${u.role === 'COMPANY_ADMIN' ? 'selected' : ''}>Quản trị Cty</option>
                             <option value="REGION_ADMIN" ${u.role === 'REGION_ADMIN' ? 'selected' : ''}>Quản trị Miền</option>
+                            <option value="ADMIN" ${u.role === 'ADMIN' ? 'selected' : ''}>Admin</option>
                           </select>
                           <button class="btn btn-sm btn-secondary" data-toggle-lock="${esc(u.id)}">${u.status === 'locked' ? '🔓 Mở khóa' : '🔒 Khóa'}</button>
                           <button class="btn btn-sm btn-danger-ghost" data-del-user="${esc(u.id)}">Xóa</button>
@@ -2645,7 +2644,7 @@
     const scopedLeads = getScopedLeads(state);
     const root = document.getElementById('view-root');
 
-    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !isAdminActingAsCompany(user)) {
+    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN' || user.role === 'COMPANY_MAIN') && !isAdminActingAsCompany(user)) {
       const isGlobalAdmin = user.role === 'ADMIN';
       const isRegionAdmin = user.role === 'REGION_ADMIN';
       const regionFilter = getRegionFilterForUser(user);
@@ -2693,7 +2692,9 @@
   function bindDynamicEvents(state, scopedLeads) {
     const autoHideSidebar = () => {
       document.getElementById('sidebar').classList.remove('open');
-      if (window.innerWidth > 820) {
+      const bd = document.getElementById('sidebar-backdrop');
+      if (bd) bd.classList.remove('show');
+      if (window.innerWidth > 860) {
         document.getElementById('app-shell').classList.add('sidebar-collapsed');
       }
     };
@@ -2740,8 +2741,8 @@
       const val = e.target.value;
       const u = getCurrentUser();
       const acting = isAdminActingAsCompany(u);
-      const isDash = (u && (u.role === 'ADMIN' || u.role === 'REGION_ADMIN' || u.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
-                     (u && (u.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'dashboard');
+      const isDash = (u && (u.role === 'ADMIN' || u.role === 'REGION_ADMIN' || u.role === 'COMPANY_ADMIN' || u.role === 'COMPANY_MAIN') && !acting && ui.adminTab === 'dashboard') ||
+                     (u && acting && ui.companyTab === 'dashboard');
       if (isDash) {
         ui.dashboardMonth = val === 'ALL' ? 'ALL' : Number(val);
         if (val !== 'ALL') {
@@ -3197,6 +3198,22 @@
     });
 
     // Admin User Management events
+    const auRoleEl = document.getElementById('au-role');
+    const auCompEl = document.getElementById('au-company');
+    if (auRoleEl && auCompEl) {
+      auRoleEl.addEventListener('change', () => {
+        if (auRoleEl.value === 'ADMIN') auCompEl.value = 'ADMIN';
+        else if (auRoleEl.value === 'REGION_ADMIN' && !auCompEl.value.startsWith('REGION_')) auCompEl.value = 'REGION_NORTH';
+        else if ((auRoleEl.value === 'COMPANY_ADMIN' || auRoleEl.value === 'COMPANY_SUB') && (auCompEl.value === 'ADMIN' || auCompEl.value.startsWith('REGION_'))) {
+          auCompEl.value = (state.companies[0] && state.companies[0].id) || 'CO-01';
+        }
+      });
+      auCompEl.addEventListener('change', () => {
+        if (auCompEl.value === 'ADMIN') auRoleEl.value = 'ADMIN';
+        else if (auCompEl.value.startsWith('REGION_')) auRoleEl.value = 'REGION_ADMIN';
+        else if (auRoleEl.value === 'ADMIN' || auRoleEl.value === 'REGION_ADMIN') auRoleEl.value = 'COMPANY_ADMIN';
+      });
+    }
     const adminCreateUserForm = document.getElementById('admin-create-user-form');
     if (adminCreateUserForm) {
       adminCreateUserForm.addEventListener('submit', async (e) => {
@@ -3242,11 +3259,13 @@
         const u = (state.users || []).find((x) => x.id === sel.dataset.changeRole);
         if (!u) return;
         const nextRole = sel.value;
-        const label = nextRole === 'REGION_ADMIN'
-          ? 'Quản trị Miền'
-          : nextRole === 'COMPANY_ADMIN'
-            ? 'Quản trị Công ty'
-            : (nextRole === 'COMPANY_MAIN' ? 'Tài khoản chính' : 'TVBH');
+        const label = nextRole === 'ADMIN'
+          ? 'Admin (Khối Bán Lẻ)'
+          : nextRole === 'REGION_ADMIN'
+            ? 'Quản trị Miền'
+            : (nextRole === 'COMPANY_ADMIN' || nextRole === 'COMPANY_MAIN')
+              ? 'Quản trị Công ty'
+              : 'TVBH';
         try {
           await window.AppStore.updateUserByAdmin(u.id, { role: nextRole });
           toast(`Đã chuyển ${u.email} sang vai trò ${label}.`, 'success');
@@ -3399,8 +3418,11 @@
     });
 
     const toggleMenu = () => {
-      if (window.innerWidth <= 820) {
-        document.getElementById('sidebar').classList.toggle('open');
+      if (window.innerWidth <= 860) {
+        const sb = document.getElementById('sidebar');
+        const bd = document.getElementById('sidebar-backdrop');
+        const isOpen = sb.classList.toggle('open');
+        if (bd) bd.classList.toggle('show', isOpen);
       } else {
         document.getElementById('app-shell').classList.toggle('sidebar-collapsed');
       }
@@ -3408,6 +3430,13 @@
     document.getElementById('btn-menu').addEventListener('click', toggleMenu);
     const hideSidebarBtn = document.getElementById('btn-hide-sidebar');
     if (hideSidebarBtn) hideSidebarBtn.addEventListener('click', toggleMenu);
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+    if (sidebarBackdrop) {
+      sidebarBackdrop.addEventListener('click', () => {
+        document.getElementById('sidebar').classList.remove('open');
+        sidebarBackdrop.classList.remove('show');
+      });
+    }
 
     document.getElementById('btn-close-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
     document.getElementById('btn-cancel-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
