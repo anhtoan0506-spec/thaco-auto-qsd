@@ -153,16 +153,19 @@ export async function POST(request) {
     }
 
     let baoCaoRows = [];
-    let baoCaoFullRows = [];
+    let baoCaoPlanRows = [];
     if (sheetMode === 'BOTH' || sheetMode === 'BAO_CAO') {
-      const bcRes = await fetchSheetCsv(ssId, 'BÁO CÁO', 'A1:EA120');
-      if (!bcRes.ok) {
+      const [bcRes, planRes] = await Promise.all([
+        fetchSheetCsv(ssId, 'BÁO CÁO', 'A1:P55'),
+        fetchSheetCsv(ssId, 'BÁO CÁO', 'BW1:DE1200')
+      ]);
+      if (!planRes.ok && !bcRes.ok) {
         if (sheetMode === 'BAO_CAO') {
-          return jsonRes({ ok: false, error: bcRes.error }, bcRes.status || 502);
+          return jsonRes({ ok: false, error: planRes.error || bcRes.error }, planRes.status || bcRes.status || 502);
         }
       } else {
-        baoCaoFullRows = bcRes.rows;
-        baoCaoRows = bcRes.rows.slice(0, 55).map((r) => (Array.isArray(r) ? r.slice(0, 16) : []));
+        if (bcRes.ok) baoCaoRows = bcRes.rows;
+        if (planRes.ok) baoCaoPlanRows = planRes.rows;
       }
     }
 
@@ -172,7 +175,7 @@ export async function POST(request) {
       sheetMode,
       dataKh: dataKhRows,
       baoCao: baoCaoRows,
-      baoCaoFull: baoCaoFullRows
+      baoCaoPlan: baoCaoPlanRows
     });
   } catch (err) {
     return jsonRes({

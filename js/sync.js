@@ -885,89 +885,25 @@
       });
       modelMap.set('XE BMW KHÁC', { brand: 'BMW', label: 'Xe khác' });
 
-      const standardOffsets = [
+      const monthColPairs = [
         [1, 2], [3, 4], [5, 6],
         [9, 10], [11, 12], [13, 14],
         [17, 18], [19, 20], [21, 22],
         [25, 26], [27, 28], [29, 30]
       ];
 
-      const detectPlanBlocks = (matrix) => {
-        const blocks = [];
-        const seenYears = new Set();
-        const maxScanRow = Math.min(16, matrix.length);
-        for (let r = 0; r < maxScanRow; r++) {
-          const row = matrix[r] || [];
-          for (let c = 0; c < row.length; c++) {
-            const plain = stripAccents(row[c]);
-            const m = plain.match(/KE\s*HOACH\s*(2026|2027)/);
-            if (!m) continue;
-            const yr = Number(m[1]);
-            if (seenYears.has(yr)) continue;
-
-            // Search rows r..r+4 around c-6..c+38 for THANG 1..THANG 12
-            let t1Col = -1;
-            const monthCols = new Map();
-            const cStart = Math.max(0, c - 6);
-            const cEnd = c + 40;
-            for (let hr = r; hr <= Math.min(matrix.length - 1, r + 4); hr++) {
-              const hRow = matrix[hr] || [];
-              for (let hc = cStart; hc <= Math.min(hRow.length - 1, cEnd); hc++) {
-                const hp = stripAccents(hRow[hc]);
-                const mm = hp.match(/^(?:THANG\s*|T)0?(\d{1,2})(?:\b|\/|$)/);
-                if (mm) {
-                  const mo = Number(mm[1]);
-                  if (mo >= 1 && mo <= 12 && !monthCols.has(mo)) {
-                    monthCols.set(mo, [hc, hc + 1]);
-                    if (mo === 1) t1Col = hc;
-                  }
-                }
-              }
-            }
-            if (t1Col === -1) {
-              // Fallback: check if c is the start of BW:DE or merged title at BX
-              t1Col = c + 1;
-            }
-            const labelCol = Math.max(0, t1Col - 1);
-            const pairs = [];
-            if (monthCols.size >= 10) {
-              for (let mo = 1; mo <= 12; mo++) {
-                pairs.push(monthCols.get(mo) || [labelCol + standardOffsets[mo - 1][0], labelCol + standardOffsets[mo - 1][1]]);
-              }
-            } else {
-              standardOffsets.forEach(([bOff, sOff]) => pairs.push([labelCol + bOff, labelCol + sOff]));
-            }
-            seenYears.add(yr);
-            blocks.push({ year: yr, labelCol, pairs, startRow: r + 1 });
-          }
-        }
-        // Fallback: standard BW1:DE120 (col 74 = BW) if no explicit header matched
-        if (!blocks.length && matrix.length > 5) {
-          const bwCol = 74;
-          let hasBwLabels = false;
-          for (let r = 0; r < Math.min(60, matrix.length); r++) {
-            const lbl = normName(matrix[r]?.[bwCol]);
-            if (brandSet.has(lbl) || lbl === 'TỔNG') {
-              hasBwLabels = true;
-              break;
-            }
-          }
-          if (hasBwLabels) {
-            blocks.push({
-              year: 2026,
-              labelCol: bwCol,
-              pairs: standardOffsets.map(([bOff, sOff]) => [bwCol + bOff, bwCol + sOff]),
-              startRow: 0
-            });
-          }
-        }
-        return blocks;
+      const resolveCanonicalShowroom = (rawTitle) => {
+        const lbl = normName(rawTitle);
+        if (!lbl) return '';
+        const aliasTarget = srAliases[lbl] || lbl;
+        return srMap.get(aliasTarget) || srMap.get(aliasTarget.replace(/^SR\s+/, '')) || clean(rawTitle);
       };
 
       const parsedLeads = [];
       const aggregatedTargets = new Map(); // key: `${targetYear}|${targetMonth}|${companyId}:${br}:${label}`
       const targetFields = ['tBuyKhqt', 'tBuyGdtd', 'tBuyKhd', 'tSellKhqt', 'tSellGdtd', 'tSellKhd', 'tSellXhd'];
       const aggregatedPlansByYear = {}; // { [year]: Map<scopeKey, { buy: number[12], sell: number[12], kind }> }
+      const aggregatedSrModelsByYear = {}; // { [year]: Map<`${companyId}:${sr}:${brand}:${model}`, { buy, sell }> }
 
       const addPlanRow = (yr, scopeKey, buyArr, sellArr, kind) => {
         if (!aggregatedPlansByYear[yr]) aggregatedPlansByYear[yr] = new Map();
@@ -980,6 +916,162 @@
           acc.buy[i] += buyArr[i] || 0;
           acc.sell[i] += sellArr[i] || 0;
         }
+      };
+
+      const addSrModelRow = (yr, srName, brand, modelLabel, buyArr, sellArr) => {
+        if (!aggregatedSrModelsByYear[yr]) aggregatedSrModelsByYear[yr] = new Map();
+        const m = aggregatedSrModelsByYear[yr];
+        const k = `${companyId}:${srName}:${brand}:${modelLabel}`;
+        if (!m.has(k)) {
+          m.set(k, { buy: Array(12).fill(0), sell: Array(12).fill(0) });
+        }
+        const acc = m.get(k);
+        for (let i = 0; i < 12; i++) {
+          acc.buy[i] += buyArr[i] || 0;
+          acc.sell[i] += sellArr[i] || 0;
+        }
+      };
+
+      // Parse stacked vertical BW1:DE1200 tables:
+      // Top table: banner "KẾ HOẠCH 2026" -> title "TỔNG" -> THƯƠNG HIỆU -> models/brands -> bottom "TỔNG"
+      // Below it: 1..N showroom tables, each: banner "KẾ HOẠCH 2026" -> title "SR ..." -> THƯƠNG HIỆU -> models/brands -> bottom "TỔNG"
+      const parseStackedPlanMatrix = (matrix) => {
+        if (!Array.isArray(matrix) || !matrix.length) return;
+        const blocks = [];
+        let cur = null;
+        let lastDetectedYear = 2026;
+
+        const isBannerRow = (row) => {
+          if (!Array.isArray(row)) return 0;
+          for (let c = 0; c < row.length; c++) {
+            const p = stripAccents(row[c]);
+            const m = p.match(/KE\s*HOACH\s*(2026|2027)/);
+            if (m) return Number(m[1]);
+          }
+          return 0;
+        };
+
+        const looksLikeTableHeaderAt = (idx) => {
+          for (let k = idx; k <= Math.min(matrix.length - 1, idx + 2); k++) {
+            const c0 = normName(matrix[k]?.[0]);
+            if (c0 === 'THƯƠNG HIỆU' || stripAccents(c0) === 'THUONG HIEU') return k;
+          }
+          return -1;
+        };
+
+        for (let r = 0; r < matrix.length; r++) {
+          const row = matrix[r] || [];
+          const bannerYr = isBannerRow(row);
+          if (bannerYr) {
+            lastDetectedYear = bannerYr;
+            // Find the title cell right below the banner (e.g. BW2 = "TỔNG" or BW52 = "SR BÀ TRIỆU")
+            let titleRow = -1;
+            let titleText = '';
+            for (let k = r + 1; k <= Math.min(matrix.length - 1, r + 3); k++) {
+              const c0 = clean(matrix[k]?.[0]);
+              const c0n = normName(c0);
+              if (!c0n) continue;
+              if (c0n === 'THƯƠNG HIỆU' || stripAccents(c0n) === 'THUONG HIEU') break;
+              titleRow = k;
+              titleText = c0;
+              break;
+            }
+            const titleNorm = normName(titleText);
+            const isCompanyBlock = !titleNorm || titleNorm === 'TỔNG' || titleNorm.startsWith('TỔNG ') || (co && titleNorm === normName(co.name));
+            cur = {
+              year: bannerYr,
+              kind: isCompanyBlock ? 'COMPANY' : 'SHOWROOM',
+              showroom: isCompanyBlock ? '' : resolveCanonicalShowroom(titleText),
+              rows: []
+            };
+            blocks.push(cur);
+            if (titleRow > r) r = titleRow;
+            continue;
+          }
+
+          // Fallback: if a Showroom block starts with its name in BW right above "THƯƠNG HIỆU" without a red banner
+          const c0Raw = clean(row[0]);
+          const c0Norm = normName(c0Raw);
+          if (c0Norm && c0Norm !== 'THƯƠNG HIỆU' && !brandSet.has(c0Norm) && !modelMap.has(c0Norm)) {
+            const hdrIdx = looksLikeTableHeaderAt(r + 1);
+            if (hdrIdx !== -1 && (c0Norm === 'TỔNG' || c0Norm.startsWith('SR ') || srMap.has(c0Norm) || srAliases[c0Norm])) {
+              const isCompanyBlock = c0Norm === 'TỔNG' || c0Norm.startsWith('TỔNG ');
+              cur = {
+                year: lastDetectedYear,
+                kind: isCompanyBlock ? 'COMPANY' : 'SHOWROOM',
+                showroom: isCompanyBlock ? '' : resolveCanonicalShowroom(c0Raw),
+                rows: []
+              };
+              blocks.push(cur);
+              continue;
+            }
+          }
+
+          if (!cur) {
+            // If sheet has no banner at all, start default COMPANY block when we hit THƯƠNG HIỆU
+            if (c0Norm === 'THƯƠNG HIỆU' || stripAccents(c0Norm) === 'THUONG HIEU') {
+              cur = { year: 2026, kind: 'COMPANY', showroom: '', rows: [] };
+              blocks.push(cur);
+            }
+            continue;
+          }
+
+          if (!c0Norm || c0Norm === 'THƯƠNG HIỆU' || stripAccents(c0Norm) === 'THUONG HIEU' || c0Norm === 'MUA' || c0Norm === 'KHĐ') continue;
+          cur.rows.push({ label: c0Norm, rawLabel: c0Raw, row });
+        }
+
+        const hasCompanyBlockByYear = new Set(blocks.filter((b) => b.kind === 'COMPANY').map((b) => b.year));
+
+        blocks.forEach((blk) => {
+          if (yearScope === '2026' && blk.year !== 2026) return;
+          if (yearScope === '2027' && blk.year !== 2027) return;
+
+          blk.rows.forEach(({ label, row }) => {
+            const buyArr = monthColPairs.map(([bc]) => intNum(row[bc]));
+            const sellArr = monthColPairs.map(([, sc]) => intNum(row[sc]));
+
+            if (blk.kind === 'COMPANY') {
+              if (label === 'TỔNG' || label.startsWith('TỔNG THACO')) {
+                addPlanRow(blk.year, `${companyId}:ALL`, buyArr, sellArr, 'total');
+              } else if (brandSet.has(label)) {
+                addPlanRow(blk.year, `${companyId}:${label}`, buyArr, sellArr, 'brand');
+                if (label === 'MINI') {
+                  addPlanRow(blk.year, `${companyId}:MINI:MINI`, buyArr, sellArr, 'model');
+                }
+              } else if (modelMap.has(label)) {
+                const info = modelMap.get(label);
+                addPlanRow(blk.year, `${companyId}:${info.brand}:${info.label}`, buyArr, sellArr, 'model');
+              } else {
+                const aliasTarget = srAliases[label] || label;
+                const canonicalSr = srMap.get(aliasTarget) || srMap.get(aliasTarget.replace(/^SR\s+/, ''));
+                if (canonicalSr) {
+                  addPlanRow(blk.year, `${companyId}:SR:${canonicalSr}`, buyArr, sellArr, 'showroom');
+                }
+              }
+            } else if (blk.kind === 'SHOWROOM' && blk.showroom) {
+              if (label === 'TỔNG' || label.startsWith('TỔNG ')) {
+                addPlanRow(blk.year, `${companyId}:SR:${blk.showroom}`, buyArr, sellArr, 'showroom');
+                if (!hasCompanyBlockByYear.has(blk.year)) {
+                  addPlanRow(blk.year, `${companyId}:ALL`, buyArr, sellArr, 'total');
+                }
+              } else if (brandSet.has(label)) {
+                if (label === 'MINI') {
+                  addSrModelRow(blk.year, blk.showroom, 'MINI', 'MINI', buyArr, sellArr);
+                }
+                if (!hasCompanyBlockByYear.has(blk.year)) {
+                  addPlanRow(blk.year, `${companyId}:${label}`, buyArr, sellArr, 'brand');
+                  if (label === 'MINI') addPlanRow(blk.year, `${companyId}:MINI:MINI`, buyArr, sellArr, 'model');
+                }
+              } else if (modelMap.has(label)) {
+                const info = modelMap.get(label);
+                addSrModelRow(blk.year, blk.showroom, info.brand, info.label, buyArr, sellArr);
+                if (!hasCompanyBlockByYear.has(blk.year)) {
+                  addPlanRow(blk.year, `${companyId}:${info.brand}:${info.label}`, buyArr, sellArr, 'model');
+                }
+              }
+            }
+          });
+        });
       };
 
       for (let uIdx = 0; uIdx < urls.length; uIdx++) {
@@ -1103,42 +1195,10 @@
             }
           }
 
-          // 2. Parse & SUM BAO CAO Annual Plan blocks (KẾ HOẠCH 2026 / 2027)
-          const bcFull = Array.isArray(data.baoCaoFull) && data.baoCaoFull.length ? data.baoCaoFull : bcRows;
-          if (bcFull.length > 4) {
-            const planBlocks = detectPlanBlocks(bcFull);
-            planBlocks.forEach((blk) => {
-              if (yearScope === '2026' && blk.year !== 2026) return;
-              if (yearScope === '2027' && blk.year !== 2027) return;
-              for (let r = blk.startRow; r < bcFull.length; r++) {
-                const row = bcFull[r];
-                if (!row || !row.length) continue;
-                let label = normName(row[blk.labelCol]);
-                if (!label && blk.labelCol > 0) label = normName(row[0]);
-                if (!label || label === 'THƯƠNG HIỆU' || label.startsWith('KẾ HOẠCH ') || label.startsWith('CÁC SHOWROOM') || label.startsWith('CAC SHOWROOM')) continue;
-
-                const buyArr = blk.pairs.map(([bc]) => intNum(row[bc]));
-                const sellArr = blk.pairs.map(([, sc]) => intNum(row[sc]));
-
-                if (label === 'TỔNG' || label.startsWith('TỔNG THACO')) {
-                  addPlanRow(blk.year, `${companyId}:ALL`, buyArr, sellArr, 'total');
-                } else if (brandSet.has(label)) {
-                  addPlanRow(blk.year, `${companyId}:${label}`, buyArr, sellArr, 'brand');
-                  if (label === 'MINI') {
-                    addPlanRow(blk.year, `${companyId}:MINI:MINI`, buyArr, sellArr, 'model');
-                  }
-                } else if (modelMap.has(label)) {
-                  const info = modelMap.get(label);
-                  addPlanRow(blk.year, `${companyId}:${info.brand}:${info.label}`, buyArr, sellArr, 'model');
-                } else {
-                  const aliasTarget = srAliases[label] || label;
-                  const canonicalSr = srMap.get(aliasTarget) || srMap.get(aliasTarget.replace(/^SR\s+/, ''));
-                  if (canonicalSr) {
-                    addPlanRow(blk.year, `${companyId}:SR:${canonicalSr}`, buyArr, sellArr, 'showroom');
-                  }
-                }
-              }
-            });
+          // 2. Parse & SUM BAO CAO stacked vertical Annual Plan tables (BW1:DE1200: TỔNG + N Showrooms)
+          const bcPlanRows = Array.isArray(data.baoCaoPlan) ? data.baoCaoPlan : [];
+          if (bcPlanRows.length > 4) {
+            parseStackedPlanMatrix(bcPlanRows);
           }
         }
       }
@@ -1187,6 +1247,19 @@
           }
           window.AppStore.setAnnualPlanBatch(yr, batch);
           planYears.push(yr);
+        });
+
+        // Also save per-Showroom × Model breakdown into showroomPlans (populates tab Chỉ tiêu!)
+        Object.entries(aggregatedSrModelsByYear).forEach(([yrStr, map]) => {
+          const yr = Number(yrStr);
+          if (!map || !map.size) return;
+          const srBatch = {};
+          map.forEach((val, key) => {
+            srBatch[key] = { buy: val.buy, sell: val.sell };
+          });
+          if (typeof window.AppStore.setShowroomPlanBatch === 'function') {
+            window.AppStore.setShowroomPlanBatch(yr, srBatch);
+          }
         });
       }
 

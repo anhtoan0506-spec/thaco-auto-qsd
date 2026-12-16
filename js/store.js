@@ -872,6 +872,19 @@
       syncCloudMeta(['annualPlans']);
     },
 
+    setShowroomPlanBatch(year, srPlanMap) {
+      if (!state.showroomPlans) state.showroomPlans = {};
+      Object.entries(srPlanMap || {}).forEach(([srModelKey, val]) => {
+        const key = `${year}:${srModelKey}`;
+        state.showroomPlans[key] = {
+          buy: Array.from({ length: 12 }, (_, i) => Number(val.buy?.[i]) || 0),
+          sell: Array.from({ length: 12 }, (_, i) => Number(val.sell?.[i]) || 0)
+        };
+      });
+      saveState();
+      syncCloudMeta(['showroomPlans']);
+    },
+
     getAnnualPlan(year, scopeKey) {
       const key = `${year}:${scopeKey}`;
       return (state.annualPlans && state.annualPlans[key]) || { buy: Array(12).fill(0), sell: Array(12).fill(0) };

@@ -2083,7 +2083,7 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">📥 Import Dữ liệu 2025, Thực hiện 2026 &amp; Kế hoạch 2026 từ 21 Link Google Sheets</h2>
-            <p class="muted">Chọn <strong>Sheet cần import</strong> (<strong>BÁO CÁO</strong> để kéo Kế hoạch 2026/2027 &amp; Chỉ tiêu, hoặc <strong>DATA KH</strong> để kéo hồ sơ KH), dán 1 link công ty hoặc nhiều link Showroom (mỗi dòng 1 link) rồi bấm Import</p>
+            <p class="muted">Chọn <strong>Chỉ sheet BÁO CÁO</strong> để đọc nhanh vùng <code>BW:DE</code> (bảng <strong>TỔNG</strong> công ty + toàn bộ các bảng <strong>Showroom</strong> xếp dọc phía dưới), hoặc <strong>Chỉ sheet DATA KH</strong> để kéo hồ sơ khách hàng</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <select id="import-sheet-mode" style="padding:6px 10px;font-size:12.5px;font-weight:600;border-color:var(--thaco-navy)">
