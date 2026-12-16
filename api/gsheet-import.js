@@ -70,8 +70,29 @@ function parseCsvMatrix(text) {
   return rows;
 }
 
+async function resolveSheetGid(ssId, targetTab) {
+  try {
+    const htmlResp = await fetch(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/htmlview`, { redirect: 'follow' });
+    if (!htmlResp.ok) return null;
+    const html = await htmlResp.text();
+    const norm = (s) => String(s || '').normalize('NFC').trim().toUpperCase().replace(/\s+/g, ' ');
+    const want = norm(targetTab);
+    const re = /name:\s*"([^"]+)",\s*pageUrl:[^}]+gid:\s*"(\d+)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      let tabTitle = m[1];
+      try { tabTitle = JSON.parse(`"${tabTitle}"`); } catch {}
+      if (norm(tabTitle) === want) return m[2];
+    }
+  } catch {}
+  return null;
+}
+
 async function fetchSheetCsv(ssId, sheetName, range) {
-  const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}&range=${encodeURIComponent(range)}`;
+  const gid = await resolveSheetGid(ssId, sheetName);
+  const url = gid
+    ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/export?format=csv&gid=${encodeURIComponent(gid)}&range=${encodeURIComponent(range)}`
+    : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}&range=${encodeURIComponent(range)}`;
   const resp = await fetch(url, { redirect: 'follow' });
   const text = await resp.text();
   const finalUrl = resp.url || '';

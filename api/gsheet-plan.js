@@ -69,6 +69,29 @@ function parseCsvMatrix(text) {
   return rows;
 }
 
+async function resolveSheetGid(ssId, targetTab) {
+  try {
+    const htmlResp = await fetch(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/htmlview`, { redirect: 'follow' });
+    if (!htmlResp.ok) return null;
+    const html = await htmlResp.text();
+    const norm = (s) => String(s || '').normalize('NFC').trim().toUpperCase().replace(/\s+/g, ' ');
+    const want = norm(targetTab);
+    const re = /name:\s*"([^"]+)",\s*pageUrl:[^}]+gid:\s*"(\d+)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      // Unescape unicode escapes like \u00c0 if any
+      let tabTitle = m[1];
+      try { tabTitle = JSON.parse(`"${tabTitle}"`); } catch {}
+      if (norm(tabTitle) === want) {
+        return m[2];
+      }
+    }
+  } catch {
+    // Fallback to gviz if htmlview lookup fails
+  }
+  return null;
+}
+
 export async function POST(request) {
   if (!isSameOrigin(request)) {
     return jsonRes({ ok: false, error: 'Từ chối yêu cầu khác nguồn (Origin không hợp lệ).' }, 403);
@@ -101,7 +124,11 @@ export async function POST(request) {
   }
 
   try {
-    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(targetTab)}&range=${encodeURIComponent(targetRange)}`;
+    // Ưu tiên /export?format=csv&gid=...&range=... vì gviz/tq tự động ẩn các dòng đang thu gọn (KIA/Peugeot/BMW)
+    const gid = await resolveSheetGid(ssId, targetTab);
+    const url = gid
+      ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/export?format=csv&gid=${encodeURIComponent(gid)}&range=${encodeURIComponent(targetRange)}`
+      : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(ssId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(targetTab)}&range=${encodeURIComponent(targetRange)}`;
     const resp = await fetch(url, { redirect: 'follow' });
     const text = await resp.text();
     const finalUrl = resp.url || '';
