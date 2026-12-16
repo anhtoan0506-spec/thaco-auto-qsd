@@ -5,6 +5,47 @@
   const IDB_NAME = 'thaco_used_car_db_v2';
   const IDB_STORE = 'kv';
   const IDB_STATE_KEY = 'state_v2';
+  const IS_CLOUD_MODE = window.location.protocol === 'https:' && !['localhost', '127.0.0.1'].includes(window.location.hostname);
+  let cloudCurrentUser = null;
+
+  async function cloudApi(path, bodyObj) {
+    const opts = {
+      method: bodyObj ? 'POST' : 'GET',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }
+    };
+    if (bodyObj) opts.body = JSON.stringify(bodyObj);
+    const resp = await fetch(path, opts);
+    const text = await resp.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch {
+      throw new Error(`Máy chủ không phản hồi JSON hợp lệ (HTTP ${resp.status}).`);
+    }
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.error || `Lỗi máy chủ (HTTP ${resp.status}).`);
+    }
+    return data;
+  }
+
+  function syncCloudMeta(keys) {
+    if (!IS_CLOUD_MODE || !cloudCurrentUser) return Promise.resolve();
+    const meta = {};
+    (keys || []).forEach((k) => { meta[k] = state[k]; });
+    return cloudApi('/api/db-sync', { action: 'save_meta', meta }).catch((err) => {
+      console.warn('Cloud meta sync warning:', err.message);
+    });
+  }
+
+  async function syncCloudLeadsUpsert(leadsList) {
+    if (!IS_CLOUD_MODE || !cloudCurrentUser || !Array.isArray(leadsList) || !leadsList.length) return;
+    const CHUNK = 400;
+    for (let i = 0; i < leadsList.length; i += CHUNK) {
+      const slice = leadsList.slice(i, i + CHUNK);
+      await cloudApi('/api/db-sync', { action: 'upsert_leads', leads: slice }).catch((err) => {
+        console.warn('Cloud leads upsert warning:', err.message);
+      });
+    }
+  }
 
   function openStateDb() {
     return new Promise((resolve, reject) => {
@@ -546,10 +587,56 @@
     await migratePlaintextPasswords();
     listeners.forEach((fn) => fn(state));
   }
-  const passwordMigrationPromise = hydrateFromIndexedDB().catch((err) => {
-    idbHydrated = true;
-    console.warn('IndexedDB hydrate note:', err);
-  });
+  async function hydrateFromCloud() {
+    if (!IS_CLOUD_MODE) return;
+    try {
+      const res = await cloudApi('/api/db-sync');
+      if (!res.authenticated || !res.user) {
+        cloudCurrentUser = null;
+        listeners.forEach((fn) => fn(state));
+        return;
+      }
+      cloudCurrentUser = res.user;
+      const cloudLeads = Array.isArray(res.leads) ? res.leads : [];
+      const cloudPlans = res.annualPlans && typeof res.annualPlans === 'object' ? res.annualPlans : {};
+      const cloudHasData = cloudLeads.length > 0 || Object.keys(cloudPlans).length > 0;
+
+      // Nếu Cloud DB vừa mới khởi tạo (0 hồ sơ) nhưng trình duyệt Chrome của Admin đã có sẵn dữ liệu trong IndexedDB -> tự động đẩy lên Cloud DB 1 lần!
+      if (res.user.role === 'ADMIN' && !cloudHasData) {
+        const localIdb = await idbGetState();
+        const seedSource = (localIdb && (localIdb.leads || []).length > 0) ? localIdb : state;
+        if ((seedSource.leads || []).length > 0 || Object.keys(seedSource.annualPlans || {}).length > 0) {
+          state = migrateCompaniesIfNeeded(seedSource);
+          state.users = Array.isArray(res.users) && res.users.length ? res.users : state.users;
+          listeners.forEach((fn) => fn(state));
+          await syncCloudMeta(['config', 'companies', 'targets', 'annualPlans', 'showroomPlans', 'syncLogs']);
+          await syncCloudLeadsUpsert(state.leads);
+          await saveStateInternal(false);
+          return;
+        }
+      }
+
+      if (res.config) state.config = { ...state.config, ...res.config };
+      if (Array.isArray(res.companies) && res.companies.length) state.companies = res.companies;
+      state.targets = res.targets || {};
+      state.annualPlans = cloudPlans;
+      state.showroomPlans = res.showroomPlans || {};
+      state.syncLogs = Array.isArray(res.syncLogs) ? res.syncLogs : [];
+      state.auditLogs = Array.isArray(res.auditLogs) ? res.auditLogs : [];
+      if (Array.isArray(res.users) && res.users.length) state.users = res.users;
+      state.leads = cloudLeads;
+      state = migrateCompaniesIfNeeded(state);
+      idbHydrated = true;
+      await idbSaveState(state);
+      listeners.forEach((fn) => fn(state));
+    } catch (err) {
+      console.warn('Cloud hydrate warning:', err.message);
+    }
+  }
+
+  const passwordMigrationPromise = IS_CLOUD_MODE
+    ? hydrateFromCloud().catch((err) => { idbHydrated = true; console.warn('Cloud init note:', err); })
+    : hydrateFromIndexedDB().catch((err) => { idbHydrated = true; console.warn('IndexedDB hydrate note:', err); });
 
   function saveStateInternal(isUserAction) {
     if (isUserAction && !idbHydrated) userMutatedBeforeHydrate = true;
@@ -591,6 +678,7 @@
     updateMasterConfig(patch) {
       state.config = { ...state.config, ...patch };
       saveState();
+      syncCloudMeta(['config']);
     },
 
     updateCompanyShowrooms(companyId, showroomsList) {
@@ -598,6 +686,7 @@
       if (idx === -1) return;
       state.companies[idx].showrooms = showroomsList.filter(Boolean);
       saveState();
+      syncCloudMeta(['companies']);
     },
 
     updateCompanySourceUrl(companyId, sourceSheetUrl) {
@@ -605,6 +694,7 @@
       if (idx === -1) return;
       state.companies[idx].sourceSheetUrl = String(sourceSheetUrl || '').trim();
       saveState();
+      syncCloudMeta(['companies']);
     },
 
     mergeImportedCompanyLeads(companyId, incomingLeads) {
@@ -656,6 +746,7 @@
       });
 
       saveState();
+      syncCloudLeadsUpsert(state.leads.filter((l) => l.companyId === companyId));
       return { added, updated };
     },
 
@@ -664,6 +755,7 @@
       const key = `${year}-${month}:${scopeKey}`;
       state.targets[key] = { ...(state.targets[key] || {}), ...patch };
       saveState();
+      syncCloudMeta(['targets']);
     },
 
     getTargetOrForecast(year, month, scopeKey) {
@@ -680,6 +772,7 @@
         forecastSell: Math.max(0, Number(forecastSell) || 0)
       };
       saveState();
+      syncCloudMeta(['targets']);
     },
 
     getModelShowroomForecast(year, month, companyId, showroom, brand, model) {
@@ -695,6 +788,7 @@
       }
       state.annualPlans[key][kind][monthIdx] = Number(value) || 0;
       saveState();
+      syncCloudMeta(['annualPlans']);
     },
 
     setAnnualPlanBatch(year, planMap) {
@@ -707,6 +801,7 @@
         };
       });
       saveState();
+      syncCloudMeta(['annualPlans']);
     },
 
     getAnnualPlan(year, scopeKey) {
@@ -784,6 +879,7 @@
       cp.sell[monthIdx] = coTotalSell;
 
       saveState();
+      syncCloudMeta(['showroomPlans', 'annualPlans']);
       return { coTotalBuy, coTotalSell };
     },
 
@@ -851,6 +947,7 @@
       };
       state.leads.unshift(lead);
       saveState();
+      syncCloudLeadsUpsert([lead]);
       return lead;
     },
 
@@ -880,6 +977,7 @@
       };
       state.leads[idx] = updated;
       saveState();
+      syncCloudLeadsUpsert([updated]);
       return updated;
     },
 
@@ -899,6 +997,9 @@
       }
       recordAudit('LEAD_DELETED', `Xóa hồ sơ ${id}${target ? ` (${target.companyName})` : ''}`, actor?.email);
       saveState();
+      if (IS_CLOUD_MODE && cloudCurrentUser) {
+        cloudApi('/api/db-sync', { action: 'delete_leads', ids: [id] }).catch((err) => console.warn('Cloud delete warning:', err.message));
+      }
     },
 
     clearPendingDeletes(ids) {
@@ -975,6 +1076,7 @@
         }
       });
       saveState();
+      syncCloudLeadsUpsert(state.leads);
       return { added, updated };
     },
 
@@ -986,6 +1088,7 @@
       });
       if (state.syncLogs.length > 50) state.syncLogs.length = 50;
       saveState();
+      syncCloudMeta(['syncLogs']);
     },
 
     clearAllData() {
@@ -997,6 +1100,9 @@
       state.syncLogs = [];
       recordAudit('DATA_CLEARED', 'Xóa toàn bộ dữ liệu cục bộ', actor.email);
       saveState();
+      if (IS_CLOUD_MODE && cloudCurrentUser) {
+        cloudApi('/api/db-sync', { action: 'clear_all_leads' }).catch((err) => console.warn('Cloud clear warning:', err.message));
+      }
     },
 
     // ---------- AUTHENTICATION & USER APPROVAL MANAGEMENT ----------
@@ -1004,6 +1110,9 @@
     validateStrongPassword,
 
     getCurrentUser() {
+      if (IS_CLOUD_MODE) {
+        return cloudCurrentUser;
+      }
       try {
         const raw = localStorage.getItem(SESSION_KEY);
         if (!raw) return null;
@@ -1041,6 +1150,27 @@
     },
 
     async login(email, password, selectedCompanyId) {
+      if (IS_CLOUD_MODE) {
+        const { email: normEmail, password: normPwd } = validateCredentials(email, password);
+        checkLoginRateLimit(normEmail);
+        try {
+          const res = await cloudApi('/api/auth', {
+            action: 'login',
+            email: normEmail,
+            password: normPwd,
+            selectedCompanyId
+          });
+          clearLoginFailure(normEmail);
+          cloudCurrentUser = res.user;
+          await hydrateFromCloud();
+          return res.user;
+        } catch (err) {
+          if (err.message.includes('không chính xác')) {
+            recordLoginFailure(normEmail);
+          }
+          throw err;
+        }
+      }
       await passwordMigrationPromise;
       const { email: normEmail, password: normPwd } = validateCredentials(email, password);
       checkLoginRateLimit(normEmail);
@@ -1081,6 +1211,12 @@
     },
 
     logout() {
+      if (IS_CLOUD_MODE) {
+        cloudCurrentUser = null;
+        cloudApi('/api/auth', { action: 'logout' }).catch(() => {});
+        listeners.forEach((fn) => fn(state));
+        return;
+      }
       const actor = this.getCurrentUser();
       localStorage.removeItem(SESSION_KEY);
       if (actor) {
@@ -1092,6 +1228,12 @@
     },
 
     async changeOwnPassword(currentPassword, newPassword) {
+      if (IS_CLOUD_MODE) {
+        const strongNew = validateStrongPassword(newPassword);
+        if (currentPassword === strongNew) throw new Error('Mật khẩu mới phải khác mật khẩu hiện tại.');
+        await cloudApi('/api/auth', { action: 'change_password', currentPassword, newPassword: strongNew });
+        return;
+      }
       await passwordMigrationPromise;
       const actor = this.getCurrentUser();
       if (!actor) throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
@@ -1114,6 +1256,22 @@
     },
 
     async registerAccount({ email, password, fullName, companyId, requestedRole }) {
+      if (IS_CLOUD_MODE) {
+        const { email: normEmail, password: normPwd } = validateCredentials(email, password);
+        validateStrongPassword(normPwd);
+        const co = state.companies.find((c) => c.id === companyId);
+        if (!co) throw new Error('Vui lòng chọn 1 trong 21 Công ty tỉnh thành.');
+        const res = await cloudApi('/api/auth', {
+          action: 'register',
+          email: normEmail,
+          password: normPwd,
+          fullName: String(fullName || '').trim(),
+          companyId: co.id,
+          companyName: co.name,
+          requestedRole
+        });
+        return res.user;
+      }
       await passwordMigrationPromise;
       const { email: normEmail, password: normPwd } = validateCredentials(email, password);
       validateStrongPassword(normPwd);
@@ -1153,6 +1311,24 @@
     },
 
     async createApprovedUserByAdmin({ email, password, fullName, companyId, role }) {
+      if (IS_CLOUD_MODE) {
+        const { email: normEmail, password: normPwd } = validateCredentials(email, password);
+        validateStrongPassword(normPwd);
+        const co = state.companies.find((c) => c.id === companyId);
+        if (!co) throw new Error('Vui lòng chọn Công ty tỉnh thành.');
+        const res = await cloudApi('/api/auth', {
+          action: 'admin_create_user',
+          email: normEmail,
+          password: normPwd,
+          fullName: String(fullName || '').trim(),
+          companyId: co.id,
+          companyName: co.name,
+          role
+        });
+        state.users.push(res.user);
+        listeners.forEach((fn) => fn(state));
+        return res.user;
+      }
       await passwordMigrationPromise;
       const actor = this.getCurrentUser();
       if (!actor || actor.role !== 'ADMIN') {
@@ -1190,6 +1366,13 @@
     },
 
     async updateUserByAdmin(userId, patch) {
+      if (IS_CLOUD_MODE) {
+        const res = await cloudApi('/api/auth', { action: 'admin_update_user', userId, patch });
+        const idx = (state.users || []).findIndex((u) => u.id === userId);
+        if (idx !== -1 && res.user) state.users[idx] = res.user;
+        listeners.forEach((fn) => fn(state));
+        return;
+      }
       await passwordMigrationPromise;
       const actor = this.getCurrentUser();
       if (!actor || actor.role !== 'ADMIN') {
@@ -1213,6 +1396,13 @@
     },
 
     deleteUserByAdmin(userId) {
+      if (IS_CLOUD_MODE) {
+        cloudApi('/api/auth', { action: 'admin_delete_user', userId }).then(() => {
+          state.users = (state.users || []).filter((u) => u.id !== userId || u.role === 'ADMIN');
+          listeners.forEach((fn) => fn(state));
+        }).catch((err) => console.warn('Cloud delete user warning:', err.message));
+        return;
+      }
       const actor = this.getCurrentUser();
       if (!actor || actor.role !== 'ADMIN') {
         throw new Error('Chỉ Tài khoản Admin mới có quyền xóa tài khoản.');

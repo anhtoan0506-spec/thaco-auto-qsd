@@ -1,5 +1,8 @@
 {
   "name": "thaco-auto-qsd",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
 }
