@@ -1296,7 +1296,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${renderExpandAllBtn()}
             <button class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / PDF</button>
-            ${isGlobalAdmin ? '<button class="btn btn-sm btn-primary" id="btn-export-report-sheet">📤 Xuất TẤT CẢ Báo cáo sang tab BAO_CAO_TAP_DOAN (Ghi đè)</button>' : ''}
+            ${isGlobalAdmin ? '<button class="btn btn-sm btn-primary" id="btn-export-report-sheet">📤 XUẤT BÁO CÁO</button>' : ''}
           </div>
         </div>
         ${renderReportSubTabs()}
@@ -1343,22 +1343,26 @@
     } else if (ui.reportSubTab === 'plan2027' || ui.reportSubTab === 'plan') {
       const planYear = ui.reportSubTab === 'plan2027' ? 2027 : 2026;
       const ann = window.Analytics.computeAnnualTables(state, planYear, co.id);
+      const curUser = getCurrentUser();
+      const isGlobalAdmin = !curUser || curUser.role === 'ADMIN';
       const defaultUrl = planYear === 2026
         ? 'https://docs.google.com/spreadsheets/d/1IjQTNgEOMbpwbz070WH1NQ78DcOoRLlgNw_hW1FSyNs/edit'
         : '';
       const defaultTab = planYear === 2026 ? co.name : '';
       contentHtml = `
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:10px 12px;background:#f0f6fd;border:1px solid #bfdbfe;border-radius:8px">
-          <strong style="font-size:12.5px;color:#002244">↓ Kéo Kế hoạch ${planYear} (${esc(co.name)}):</strong>
-          <input type="url" id="co-plan-pull-url" value="${esc(defaultUrl)}" placeholder="Dán link Google Sheet chứa Kế hoạch ${planYear}..." style="flex:1;min-width:210px;padding:6px 9px;font-size:12.5px" />
-          <input type="text" id="co-plan-pull-tab" value="${esc(defaultTab)}" placeholder="Tên tab (VD: ${esc(co.name)})" style="width:165px;padding:6px 9px;font-size:12.5px" />
-          <input type="text" id="co-plan-pull-range" value="BW1:DE120" placeholder="Vùng ô (VD: BW1:DE120)" style="width:105px;padding:6px 9px;font-size:12.5px" />
-          <button type="button" class="btn btn-sm btn-primary" id="btn-pull-company-plan" data-co-plan-id="${esc(co.id)}" data-co-plan-year="${planYear}">↓ Kéo Kế hoạch ${planYear}</button>
-          <label class="btn btn-sm btn-success" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
-            📤 Tải file Excel (.xlsx)
-            <input type="file" id="plan-excel-upload-company" data-co-excel-id="${esc(co.id)}" data-co-excel-year="${planYear}" accept=".xlsx,.csv" style="display:none" />
-          </label>
-        </div>
+        ${isGlobalAdmin ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:10px 12px;background:#f0f6fd;border:1px solid #bfdbfe;border-radius:8px">
+            <strong style="font-size:12.5px;color:#002244">↓ Kéo Kế hoạch ${planYear} (${esc(co.name)}):</strong>
+            <input type="url" id="co-plan-pull-url" value="${esc(defaultUrl)}" placeholder="Dán link Google Sheet chứa Kế hoạch ${planYear}..." style="flex:1;min-width:210px;padding:6px 9px;font-size:12.5px" />
+            <input type="text" id="co-plan-pull-tab" value="${esc(defaultTab)}" placeholder="Tên tab (VD: ${esc(co.name)})" style="width:165px;padding:6px 9px;font-size:12.5px" />
+            <input type="text" id="co-plan-pull-range" value="BW1:DE120" placeholder="Vùng ô (VD: BW1:DE120)" style="width:105px;padding:6px 9px;font-size:12.5px" />
+            <button type="button" class="btn btn-sm btn-primary" id="btn-pull-company-plan" data-co-plan-id="${esc(co.id)}" data-co-plan-year="${planYear}">↓ Kéo Kế hoạch ${planYear}</button>
+            <label class="btn btn-sm btn-success" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
+              📤 Tải file Excel (.xlsx)
+              <input type="file" id="plan-excel-upload-company" data-co-excel-id="${esc(co.id)}" data-co-excel-year="${planYear}" accept=".xlsx,.csv" style="display:none" />
+            </label>
+          </div>
+        ` : ''}
         ${renderAnnualTable(`KẾ HOẠCH ${planYear} — ${co.name} (Nhấp vào ô tháng để nhập)`, 'annual-banner-plan', ann.plan, false, true, planYear)}
       `;
     } else {
