@@ -6,7 +6,22 @@
   const IDB_STORE = 'kv';
   const IDB_STATE_KEY = 'state_v2';
   const IS_CLOUD_MODE = window.location.protocol === 'https:' && !['localhost', '127.0.0.1'].includes(window.location.hostname);
-  let cloudCurrentUser = null;
+  const CLOUD_USER_CACHE_KEY = 'thaco_qsd_cloud_user_v2';
+  let cloudCurrentUser = (() => {
+    if (!IS_CLOUD_MODE) return null;
+    try {
+      const raw = localStorage.getItem(CLOUD_USER_CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  })();
+
+  function setCloudUser(u) {
+    cloudCurrentUser = u || null;
+    try {
+      if (u) localStorage.setItem(CLOUD_USER_CACHE_KEY, JSON.stringify(u));
+      else localStorage.removeItem(CLOUD_USER_CACHE_KEY);
+    } catch {}
+  }
 
   async function cloudApi(path, bodyObj) {
     const opts = {
@@ -587,21 +602,37 @@
     await migratePlaintextPasswords();
     listeners.forEach((fn) => fn(state));
   }
+  async function fetchAllCloudLeadsPaginated(totalLeads) {
+    const total = Number(totalLeads || 0);
+    if (total <= 0) return [];
+    const PAGE_SIZE = 1500;
+    const reqs = [];
+    for (let offset = 0; offset < total; offset += PAGE_SIZE) {
+      reqs.push(cloudApi(`/api/db-sync?mode=leads&offset=${offset}&limit=${PAGE_SIZE}`));
+    }
+    const pages = await Promise.all(reqs);
+    const out = [];
+    pages.forEach((p) => {
+      if (Array.isArray(p.leads)) out.push(...p.leads);
+    });
+    return out;
+  }
+
   async function hydrateFromCloud() {
     if (!IS_CLOUD_MODE) return;
     try {
-      const res = await cloudApi('/api/db-sync');
+      const res = await cloudApi('/api/db-sync?mode=meta');
       if (!res.authenticated || !res.user) {
-        cloudCurrentUser = null;
+        setCloudUser(null);
         listeners.forEach((fn) => fn(state));
         return;
       }
-      cloudCurrentUser = res.user;
-      const cloudLeads = Array.isArray(res.leads) ? res.leads : [];
+      setCloudUser(res.user);
+      const totalLeads = Number(res.totalLeads || 0);
       const cloudPlans = res.annualPlans && typeof res.annualPlans === 'object' ? res.annualPlans : {};
-      const cloudHasData = cloudLeads.length > 0 || Object.keys(cloudPlans).length > 0;
+      const cloudHasData = totalLeads > 0 || Object.keys(cloudPlans).length > 0;
 
-      // Nếu Cloud DB vừa mới khởi tạo (0 hồ sơ) nhưng trình duyệt Chrome của Admin đã có sẵn dữ liệu trong IndexedDB -> tự động đẩy lên Cloud DB 1 lần!
+      // Nếu Cloud DB vừa mới khởi tạo (0 hồ sơ) nhưng trình duyệt của Admin đã có sẵn dữ liệu trong IndexedDB -> tự động đẩy lên Cloud DB 1 lần!
       if (res.user.role === 'ADMIN' && !cloudHasData) {
         const localIdb = await idbGetState();
         const seedSource = (localIdb && (localIdb.leads || []).length > 0) ? localIdb : state;
@@ -624,6 +655,17 @@
       state.syncLogs = Array.isArray(res.syncLogs) ? res.syncLogs : [];
       state.auditLogs = Array.isArray(res.auditLogs) ? res.auditLogs : [];
       if (Array.isArray(res.users) && res.users.length) state.users = res.users;
+
+      // Nạp sẵn cache IndexedDB tức thì trong lúc kéo phân trang từ Neon Postgres để UI không bị trống
+      const localIdb = await idbGetState();
+      if (localIdb && Array.isArray(localIdb.leads) && localIdb.leads.length > 0 && state.leads.length === 0) {
+        state.leads = res.user.role === 'ADMIN'
+          ? localIdb.leads
+          : localIdb.leads.filter((l) => l.companyId === res.user.companyId);
+        listeners.forEach((fn) => fn(state));
+      }
+
+      const cloudLeads = await fetchAllCloudLeadsPaginated(totalLeads);
       state.leads = cloudLeads;
       state = migrateCompaniesIfNeeded(state);
       idbHydrated = true;
@@ -1161,7 +1203,7 @@
             selectedCompanyId
           });
           clearLoginFailure(normEmail);
-          cloudCurrentUser = res.user;
+          setCloudUser(res.user);
           await hydrateFromCloud();
           return res.user;
         } catch (err) {
@@ -1212,7 +1254,7 @@
 
     logout() {
       if (IS_CLOUD_MODE) {
-        cloudCurrentUser = null;
+        setCloudUser(null);
         cloudApi('/api/auth', { action: 'logout' }).catch(() => {});
         listeners.forEach((fn) => fn(state));
         return;

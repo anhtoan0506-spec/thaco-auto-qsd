@@ -100,7 +100,7 @@ export async function POST(request) {
       return jsonRes(
         { ok: true, user: toPublicUser(u) },
         200,
-        { 'Set-Cookie': buildSessionCookie(token, 8 * 3600) }
+        { 'Set-Cookie': buildSessionCookie(token, 7 * 24 * 3600) }
       );
     }
 

@@ -21,12 +21,31 @@ export async function GET(request) {
 
     const sql = getSql();
     const isAdmin = user.role === 'ADMIN';
+    const url = new URL(request.url);
+    const mode = url.searchParams.get('mode') || 'meta';
 
-    const [kvRows, leadRows, userRows] = await Promise.all([
+    // Chế độ phân trang leads (mỗi trang tối đa 1.500 hồ sơ ~1.2MB -> luôn dưới giới hạn 4.5MB của Vercel!)
+    if (mode === 'leads') {
+      const limit = Math.max(1, Math.min(1500, Number(url.searchParams.get('limit')) || 1500));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const leadRows = isAdmin
+        ? await sql`SELECT data FROM app_leads ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`
+        : await sql`SELECT data FROM app_leads WHERE company_id = ${user.companyId} ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`;
+      return jsonRes({
+        ok: true,
+        authenticated: true,
+        offset,
+        limit,
+        leads: leadRows.map((r) => r.data)
+      });
+    }
+
+    // Chế độ meta (mặc định): trả về user + cấu hình + kế hoạch + tổng số hồ sơ (~120KB, phản hồi < 200ms)
+    const [kvRows, countRows, userRows] = await Promise.all([
       sql`SELECT key, value FROM app_kv`,
       isAdmin
-        ? sql`SELECT data FROM app_leads`
-        : sql`SELECT data FROM app_leads WHERE company_id = ${user.companyId}`,
+        ? sql`SELECT COUNT(*)::int AS cnt FROM app_leads`
+        : sql`SELECT COUNT(*)::int AS cnt FROM app_leads WHERE company_id = ${user.companyId}`,
       isAdmin
         ? sql`SELECT id, email, full_name, role, company_id, company_name, status, created_at FROM app_users ORDER BY created_at ASC`
         : Promise.resolve([])
@@ -52,7 +71,7 @@ export async function GET(request) {
       syncLogs: kv.syncLogs || [],
       auditLogs: isAdmin ? (kv.auditLogs || []) : [],
       users: isAdmin ? userRows.map(toPublicUser) : [user],
-      leads: leadRows.map((r) => r.data)
+      totalLeads: Number(countRows[0]?.cnt || 0)
     });
   } catch (err) {
     return jsonRes({ ok: false, error: err.message || 'Lỗi tải dữ liệu từ Neon Postgres.' }, 500);

@@ -3,8 +3,8 @@ import { neon } from '@neondatabase/serverless';
 import crypto from 'node:crypto';
 
 export const SESSION_COOKIE = 'thaco_qsd_sid';
-const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 phút không thao tác
-const MAX_SESSION_MS = 8 * 60 * 60 * 1000; // Tối đa 8 giờ / phiên
+const IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 giờ không thao tác
+const MAX_SESSION_MS = 7 * 24 * 60 * 60 * 1000; // Duy trì phiên tối đa 7 ngày (đăng xuất thủ công sẽ hủy ngay)
 
 let cachedSql = null;
 let schemaReadyPromise = null;
