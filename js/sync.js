@@ -155,6 +155,15 @@
     };
   }
 
+  async function safeReadJson(resp, fallbackLabel) {
+    const text = await resp.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`${fallbackLabel || 'API'} không trả về JSON (HTTP ${resp.status}). Kiểm tra lại kết nối hoặc quyền chia sẻ Google Sheet.`);
+    }
+  }
+
   function escapeCsv(val) {
     let s = String(val == null ? '' : val);
     // Chống lỗ hổng CSV Formula Injection khi mở bằng Excel
@@ -570,7 +579,7 @@
           range: String(rangeExpr || '').trim()
         })
       });
-      const data = await resp.json();
+      const data = await safeReadJson(resp, 'API đọc Kế hoạch');
       if (!resp.ok || !data.ok) {
         throw new Error(data.error || `HTTP ${resp.status}: Không thể đọc bảng Kế hoạch 2026.`);
       }
@@ -691,7 +700,7 @@
           range: String(rangeExpr || 'BW1:DE120').trim()
         })
       });
-      const data = await resp.json();
+      const data = await safeReadJson(resp, `API đọc Kế hoạch ${planYear}`);
       if (!resp.ok || !data.ok) {
         throw new Error(data.error || `HTTP ${resp.status}: Không thể đọc bảng Kế hoạch ${planYear}.`);
       }
@@ -838,7 +847,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sheetUrl: url })
         });
-        const data = await resp.json();
+        const data = await safeReadJson(resp, `Link #${uIdx + 1}`);
         if (!resp.ok || !data.ok) {
           throw new Error(`Link #${uIdx + 1}: ${data.error || `HTTP ${resp.status}: Không thể đọc file Google Sheet.`}`);
         }
