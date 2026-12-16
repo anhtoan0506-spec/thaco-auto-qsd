@@ -1,0 +1,12 @@
+data
+scripts
+js/seed-data.js
+ui-preview.html
+start-app.ps1
+start-app.bat
+*.xlsx
+*.csv
+*.log
+.git
+.env
+.env.*

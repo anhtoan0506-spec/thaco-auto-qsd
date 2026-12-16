@@ -1,0 +1,1113 @@
+// Clean V2 State Store (Isolated Companies + 1 Master Google Sheet)
+(function () {
+  const STORAGE_KEY = 'thaco_used_car_v2_clean';
+
+  function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  const SESSION_KEY = 'thaco_used_car_session_v2';
+  const LOGIN_GUARD_KEY = 'thaco_qsd_login_guard_v1';
+  const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 phút không thao tác tự đăng xuất
+  const MAX_SESSION_MS = 8 * 60 * 60 * 1000; // Tối đa 8 giờ / phiên
+  const MAX_LOGIN_ATTEMPTS = 5;
+  const LOCKOUT_MS = 5 * 60 * 1000; // Khóa 5 phút sau 5 lần sai liên tiếp
+
+  function toHex(buf) {
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function fromHex(hex) {
+    const clean = String(hex || '').trim();
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  function generateSaltHex() {
+    const arr = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(arr);
+    } else {
+      for (let i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
+    }
+    return toHex(arr);
+  }
+
+  function timingSafeEqual(a, b) {
+    const sa = String(a || '');
+    const sb = String(b || '');
+    if (sa.length !== sb.length) return false;
+    let diff = 0;
+    for (let i = 0; i < sa.length; i++) {
+      diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  async function hashPasswordPBKDF2(password, saltHex) {
+    const enc = new TextEncoder();
+    const salt = saltHex || generateSaltHex();
+    if (window.crypto && window.crypto.subtle) {
+      const keyMat = await window.crypto.subtle.importKey(
+        'raw',
+        enc.encode(String(password)),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits']
+      );
+      const bits = await window.crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt: fromHex(salt), iterations: 100000, hash: 'SHA-256' },
+        keyMat,
+        256
+      );
+      return { hash: toHex(bits), salt, algo: 'PBKDF2-SHA256' };
+    }
+    // Fallback salted FNV-1a (chỉ dùng nếu trình duyệt không hỗ trợ Web Crypto)
+    let h = 2166136261;
+    const input = `${salt}:${password}`;
+    for (let i = 0; i < input.length; i++) {
+      h ^= input.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return { hash: (h >>> 0).toString(16).padStart(8, '0'), salt, algo: 'FALLBACK-FNV' };
+  }
+
+  async function verifyUserPassword(user, plainPassword) {
+    if (!user) return false;
+    if (user.passwordHash && user.passwordSalt) {
+      const derived = await hashPasswordPBKDF2(plainPassword, user.passwordSalt);
+      return timingSafeEqual(derived.hash, user.passwordHash);
+    }
+    if (typeof user.password === 'string') {
+      return timingSafeEqual(user.password, plainPassword);
+    }
+    return false;
+  }
+
+  function validateStrongPassword(password) {
+    const p = String(password || '');
+    if (/\s/.test(p)) throw new Error('Mật khẩu không được chứa khoảng trắng.');
+    if (p.length < 8) throw new Error('Mật khẩu phải có ít nhất 8 ký tự và không chứa khoảng trắng.');
+    if (!(/[A-Z]/.test(p) && /[a-z]/.test(p) && /\d/.test(p))) {
+      throw new Error('Mật khẩu mạnh phải có ít nhất 1 chữ HOA, 1 chữ thường và 1 chữ số (VD: Thaco@26).');
+    }
+    return p;
+  }
+
+  function readLoginGuard() {
+    try { return JSON.parse(localStorage.getItem(LOGIN_GUARD_KEY) || '{}') || {}; }
+    catch { return {}; }
+  }
+
+  function writeLoginGuard(map) {
+    try { localStorage.setItem(LOGIN_GUARD_KEY, JSON.stringify(map || {})); } catch {}
+  }
+
+  function checkLoginRateLimit(email) {
+    const map = readLoginGuard();
+    const rec = map[email];
+    if (rec && rec.lockedUntil && Date.now() < rec.lockedUntil) {
+      const mins = Math.ceil((rec.lockedUntil - Date.now()) / 60000);
+      throw new Error(`Tài khoản tạm bị khóa do nhập sai nhiều lần. Vui lòng thử lại sau ${mins} phút.`);
+    }
+  }
+
+  function recordLoginFailure(email) {
+    const map = readLoginGuard();
+    const rec = map[email] || { count: 0, lockedUntil: 0 };
+    rec.count = (rec.lockedUntil && Date.now() >= rec.lockedUntil) ? 1 : (rec.count + 1);
+    if (rec.count >= MAX_LOGIN_ATTEMPTS) {
+      rec.lockedUntil = Date.now() + LOCKOUT_MS;
+    }
+    map[email] = rec;
+    writeLoginGuard(map);
+    return rec;
+  }
+
+  function clearLoginFailure(email) {
+    const map = readLoginGuard();
+    if (map[email]) {
+      delete map[email];
+      writeLoginGuard(map);
+    }
+  }
+
+  const SHOWROOM_ALIASES = {
+    'SR NGUYỄN OANH': 'SR GÒ VẤP',
+    'SR PHAN HUY ÍCH': 'SR GÒ VẤP',
+    'SR THUẬN AN': 'SR BÌNH DƯƠNG',
+    'SR TDM': 'SR THỦ DẦU MỘT'
+  };
+
+  function normalizeShowroomName(rawShowroom) {
+    const clean = String(rawShowroom || '').normalize('NFC').trim().replace(/\s+/g, ' ');
+    if (!clean) return '';
+    const key = clean.toUpperCase();
+    return SHOWROOM_ALIASES[key] || clean;
+  }
+
+  function buildLeadDedupKey(obj) {
+    return `${obj.companyId || ''}|${obj.firstContactDate || ''}|${obj.customerName || ''}|${obj.showroom || ''}|${obj.tvbh || ''}|${obj.sellUsed?.model || ''}|${obj.sellUsed?.vin || ''}|${obj.sellUsed?.plate || ''}|${obj.buyUsed?.model || ''}|${obj.buyUsed?.vin || ''}`.toUpperCase();
+  }
+
+  function deterministicImportId(companyId, dedupKey) {
+    let h1 = 2166136261;
+    let h2 = 0;
+    for (let i = 0; i < dedupKey.length; i++) {
+      const ch = dedupKey.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 16777619);
+      h2 = (Math.imul(h2, 31) + ch) >>> 0;
+    }
+    const cNum = String(companyId || 'CO-00').replace('CO-', 'C');
+    return `${cNum}-${(h1 >>> 0).toString(36).toUpperCase()}-${(h2 >>> 0).toString(36).toUpperCase()}`;
+  }
+
+  function resolveBrandAndGroup(masterData, rawBrand, rawModel) {
+    const mKey = String(rawModel || '').trim().toUpperCase();
+    const bKey = String(rawBrand || '').trim().toUpperCase();
+    const models = (masterData && masterData.models) || [];
+    const found = models.find((m) => m.model.toUpperCase() === mKey);
+    if (found) {
+      return {
+        brand: found.brand.toUpperCase(),
+        reportGroup: found.reportGroup
+      };
+    }
+    return {
+      brand: bKey,
+      reportGroup: String(rawModel || '').trim()
+    };
+  }
+
+  function defaultAdminUser() {
+    return {
+      id: 'USR-ADMIN',
+      email: 'admin@thaco.com.vn',
+      password: 'Thaco@26',
+      fullName: 'TÀI KHOẢN ADMIN',
+      role: 'ADMIN', // ADMIN | COMPANY_MAIN | COMPANY_SUB
+      companyId: 'ADMIN',
+      companyName: 'TẬP ĐOÀN THACO AUTO',
+      status: 'approved', // pending | approved | rejected | locked
+      createdAt: new Date().toISOString()
+    };
+  }
+
+  function validateCredentials(email, password) {
+    const e = String(email || '').trim().toLowerCase();
+    const p = String(password || '');
+    if (!e) throw new Error('Vui lòng nhập tài khoản email.');
+    if (/\s/.test(e)) throw new Error('Tài khoản email không được chứa khoảng trắng.');
+    if (!/^[a-z0-9._%+-]+@thaco\.com\.vn$/i.test(e)) {
+      throw new Error('Tài khoản phải đúng định dạng email đuôi @thaco.com.vn (VD: nguyenvana@thaco.com.vn).');
+    }
+    if (/\s/.test(p)) throw new Error('Mật khẩu không được chứa khoảng trắng.');
+    if (p.length < 8) throw new Error('Mật khẩu phải có ít nhất 8 ký tự và không chứa khoảng trắng.');
+    return { email: e, password: p };
+  }
+
+  function migrateCompaniesIfNeeded(parsed) {
+    const freshCompanies = deepClone(window.MASTER_DATA_V2.companies);
+    const hasNorthSouth = Array.isArray(parsed.companies) &&
+      parsed.companies.some((c) => c.region === 'PHÍA BẮC') &&
+      parsed.companies.some((c) => c.region === 'PHÍA NAM');
+
+    if (!hasNorthSouth) {
+      // Preserve custom showrooms if company name matches, and remap existing leads by companyName
+      const oldByName = new Map();
+      (parsed.companies || []).forEach((c) => oldByName.set(String(c.name || '').trim().toUpperCase(), c));
+
+      const newByName = new Map();
+      freshCompanies.forEach((nc) => {
+        const key = nc.name.trim().toUpperCase();
+        const old = oldByName.get(key);
+        if (old && Array.isArray(old.showrooms) && old.showrooms.length > 0) {
+          nc.showrooms = old.showrooms;
+        }
+        newByName.set(key, nc);
+      });
+
+      (parsed.leads || []).forEach((l) => {
+        const key = String(l.companyName || '').trim().toUpperCase();
+        const matched = newByName.get(key);
+        if (matched) {
+          l.companyId = matched.id;
+          l.companyName = matched.name;
+        }
+      });
+
+      parsed.companies = freshCompanies;
+    }
+
+    if (!parsed.targets) parsed.targets = {};
+    if (!parsed.annualPlans) parsed.annualPlans = {};
+    if (!Array.isArray(parsed.pendingDeletes)) parsed.pendingDeletes = [];
+    if (!Array.isArray(parsed.users) || parsed.users.length === 0) {
+      parsed.users = [defaultAdminUser()];
+    } else if (!parsed.users.some((u) => u.role === 'ADMIN')) {
+      parsed.users.unshift(defaultAdminUser());
+    } else {
+      parsed.users.forEach((u) => {
+        if (u.role === 'ADMIN' && u.fullName === 'Quản Trị Chính Tập Đoàn') {
+          u.fullName = 'TÀI KHOẢN ADMIN';
+        }
+      });
+    }
+
+    const targetMasterVer = window.MASTER_DATA_V2.meta.masterVersion || 4;
+    if (parsed.masterVersion !== targetMasterVer) {
+      // Preserve saved sourceSheetUrl per company while refreshing showrooms & DANH MUC
+      const oldUrls = new Map();
+      (parsed.companies || []).forEach((c) => {
+        if (c.sourceSheetUrl) oldUrls.set(c.id, c.sourceSheetUrl);
+      });
+      freshCompanies.forEach((fc) => {
+        if (oldUrls.has(fc.id)) fc.sourceSheetUrl = oldUrls.get(fc.id);
+      });
+      parsed.companies = freshCompanies;
+      parsed.masterData = deepClone(window.MASTER_DATA_V2.masterData);
+      if (parsed.config && !parsed.config.masterSheetUrl && window.MASTER_DATA_V2.meta.masterSheetUrl) {
+        parsed.config.masterSheetUrl = window.MASTER_DATA_V2.meta.masterSheetUrl;
+      }
+      parsed.masterVersion = targetMasterVer;
+    }
+
+    const fixPriceMillion = (v, isCarPrice) => {
+      let n = Number(v) || 0;
+      if (!Number.isFinite(n) || n <= 0) return 0;
+      if (n >= 1000000) n = n / 1000000;
+      else if (n >= 100000) n = n / 1000;
+      else if (isCarPrice && n > 0 && n < 20) n = n * 1000;
+      return Math.round(n * 10) / 10;
+    };
+
+    // Auto-normalize showroom aliases, brand/reportGroup & price scale on all stored leads
+    (parsed.leads || []).forEach((l) => {
+      let changed = false;
+      if (l.showroom) {
+        const normSrVal = normalizeShowroomName(l.showroom);
+        if (normSrVal !== l.showroom) {
+          l.showroom = normSrVal;
+          changed = true;
+        }
+      }
+      if (l.sellUsed) {
+        if (l.sellUsed.model) {
+          const res = resolveBrandAndGroup(parsed.masterData, l.sellUsed.brand, l.sellUsed.model);
+          if (l.sellUsed.brand !== res.brand) changed = true;
+          l.sellUsed.brand = res.brand;
+          l.sellUsed.reportGroup = res.reportGroup;
+        }
+        ['expectedPrice', 'marketPrice', 'buyPrice'].forEach((pf) => {
+          const oldV = Number(l.sellUsed[pf] || 0);
+          const newV = fixPriceMillion(oldV, true);
+          if (oldV > 0 && newV !== oldV) {
+            l.sellUsed[pf] = newV;
+            changed = true;
+          }
+        });
+        const oldRf = Number(l.sellUsed.refurbishCost || 0);
+        const newRf = fixPriceMillion(oldRf, false);
+        if (oldRf > 0 && newRf !== oldRf) {
+          l.sellUsed.refurbishCost = newRf;
+          changed = true;
+        }
+      }
+      if (l.buyUsed) {
+        if (l.buyUsed.model) {
+          const res = resolveBrandAndGroup(parsed.masterData, l.buyUsed.brand, l.buyUsed.model);
+          if (l.buyUsed.brand !== res.brand) changed = true;
+          l.buyUsed.brand = res.brand;
+          l.buyUsed.reportGroup = res.reportGroup;
+        }
+        ['invoicePrice', 'costPrice'].forEach((pf) => {
+          const oldV = Number(l.buyUsed[pf] || 0);
+          const newV = fixPriceMillion(oldV, true);
+          if (oldV > 0 && newV !== oldV) {
+            l.buyUsed[pf] = newV;
+            changed = true;
+          }
+        });
+      }
+      if (changed) {
+        l.syncStatus = 'pending';
+      }
+    });
+
+    // Sửa lỗi dữ liệu cũ bị mất dấu phẩy thập phân khi import trước đây (VD: "618,5" -> 6185, "380,5" -> 3805, "540,5" -> 5405)
+    const buyPriceByVin = new Map();
+    (parsed.leads || []).forEach((l) => {
+      const vin = String(l.sellUsed?.vin || '').trim().toUpperCase();
+      const bp = Number(l.sellUsed?.buyPrice || 0);
+      if (vin && bp > 0) buyPriceByVin.set(vin, bp);
+    });
+    (parsed.leads || []).forEach((l) => {
+      if (!l.buyUsed) return;
+      const ip = Number(l.buyUsed.invoicePrice || 0);
+      if (ip < 2000) return;
+      const vin = String(l.buyUsed.vin || '').trim().toUpperCase();
+      const bp = (vin && buyPriceByVin.get(vin)) || Number(l.buyUsed.costPrice || l.sellUsed?.buyPrice || 0);
+      if (bp > 0) {
+        const ratio = ip / bp;
+        if (ratio >= 7 && ratio <= 14) {
+          l.buyUsed.invoicePrice = Math.round((ip / 10) * 10) / 10;
+          l.syncStatus = 'pending';
+        }
+      }
+    });
+
+    return parsed;
+  }
+
+  function loadInitialState() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.version === 2 && Array.isArray(parsed.leads) && Array.isArray(parsed.companies)) {
+          const migrated = migrateCompaniesIfNeeded(parsed);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+    } catch (err) {
+      console.warn('Resetting V2 state:', err);
+    }
+
+    const base = deepClone(window.MASTER_DATA_V2);
+    return {
+      version: 2,
+      config: {
+        masterSheetUrl: base.meta.masterSheetUrl || '',
+        masterAppsScriptUrl: base.meta.masterAppsScriptUrl || '',
+        apiSecretKey: '',
+        autoPushOnSave: true
+      },
+      companies: base.companies,
+      masterData: base.masterData,
+      targets: {}, // key: `${year}-${month}:${scopeKey}`
+      annualPlans: {}, // key: `${year}:${scopeKey}` -> { buy: [12], sell: [12] }
+      showroomPlans: {}, // key: `${year}:${companyId}:${showroom}:${brand}:${model}` -> { buy: [12], sell: [12] }
+      users: [defaultAdminUser()],
+      leads: [],
+      pendingDeletes: [],
+      syncLogs: [],
+      auditLogs: []
+    };
+  }
+
+  let state = loadInitialState();
+  if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
+  if (state.config && state.config.apiSecretKey === undefined) state.config.apiSecretKey = '';
+  const listeners = new Set();
+
+  function recordAudit(action, detail, actorEmail) {
+    if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
+    state.auditLogs.unshift({
+      id: 'AUD-' + String(Date.now()).slice(-6) + Math.floor(Math.random() * 90 + 10),
+      time: new Date().toISOString(),
+      action,
+      actor: actorEmail || 'system',
+      detail: String(detail || '')
+    });
+    if (state.auditLogs.length > 200) state.auditLogs.length = 200;
+  }
+
+  // Tự động mã hóa toàn bộ mật khẩu dạng văn bản thuần (plaintext) sang PBKDF2-SHA256 (không làm mất tài khoản hiện có)
+  async function migratePlaintextPasswords() {
+    let migratedAny = false;
+    for (const u of (state.users || [])) {
+      if (typeof u.password === 'string' && u.password.length > 0 && !u.passwordHash) {
+        const res = await hashPasswordPBKDF2(u.password);
+        u.passwordHash = res.hash;
+        u.passwordSalt = res.salt;
+        u.hashAlgo = res.algo;
+        delete u.password;
+        migratedAny = true;
+      } else if (u.passwordHash && u.password !== undefined) {
+        delete u.password;
+        migratedAny = true;
+      }
+    }
+    if (migratedAny) {
+      recordAudit('SECURITY_UPGRADE', 'Tự động mã hóa mật khẩu tài khoản sang PBKDF2-SHA256 (100.000 vòng lặp)', 'system');
+      saveState();
+    }
+  }
+  const passwordMigrationPromise = migratePlaintextPasswords().catch((err) => console.warn('Password migration note:', err));
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (err) {
+      console.error('Persist error:', err);
+    }
+    listeners.forEach((fn) => fn(state));
+  }
+
+  function resolveReportGroup(modelName) {
+    if (!modelName) return '';
+    const key = modelName.trim().toUpperCase();
+    const found = state.masterData.models.find((m) => m.model.toUpperCase() === key);
+    return found ? found.reportGroup : modelName.trim();
+  }
+
+  function nextLeadId(companyId) {
+    const code = String(companyId || 'CO-00').replace('CO-', '');
+    const ts = String(Date.now()).slice(-5);
+    const seq = String(state.leads.length + 1).padStart(3, '0');
+    return `C${code}-${seq}${ts}`;
+  }
+
+  window.AppStore = {
+    getState() {
+      return state;
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    resolveReportGroup,
+
+    updateMasterConfig(patch) {
+      state.config = { ...state.config, ...patch };
+      saveState();
+    },
+
+    updateCompanyShowrooms(companyId, showroomsList) {
+      const idx = state.companies.findIndex((c) => c.id === companyId);
+      if (idx === -1) return;
+      state.companies[idx].showrooms = showroomsList.filter(Boolean);
+      saveState();
+    },
+
+    updateCompanySourceUrl(companyId, sourceSheetUrl) {
+      const idx = state.companies.findIndex((c) => c.id === companyId);
+      if (idx === -1) return;
+      state.companies[idx].sourceSheetUrl = String(sourceSheetUrl || '').trim();
+      saveState();
+    },
+
+    mergeImportedCompanyLeads(companyId, incomingLeads) {
+      const company = state.companies.find((c) => c.id === companyId);
+      if (!company) return { added: 0, updated: 0 };
+
+      const existingByKey = new Map();
+      state.leads.forEach((l, idx) => {
+        if (l.companyId === companyId) {
+          existingByKey.set(buildLeadDedupKey({ ...l, companyId }), idx);
+        }
+      });
+
+      let added = 0;
+      let updated = 0;
+      incomingLeads.forEach((item) => {
+        const sellNorm = resolveBrandAndGroup(state.masterData, item.sellUsed?.brand, item.sellUsed?.model);
+        const buyNorm = resolveBrandAndGroup(state.masterData, item.buyUsed?.brand, item.buyUsed?.model);
+        const normalized = {
+          ...item,
+          showroom: normalizeShowroomName(item.showroom),
+          companyId: company.id,
+          companyName: company.name,
+          sellUsed: {
+            ...(item.sellUsed || {}),
+            brand: sellNorm.brand,
+            reportGroup: sellNorm.reportGroup
+          },
+          buyUsed: {
+            ...(item.buyUsed || {}),
+            brand: buyNorm.brand,
+            reportGroup: buyNorm.reportGroup
+          },
+          updatedAt: new Date().toISOString(),
+          syncStatus: 'pending'
+        };
+        const key = buildLeadDedupKey(normalized);
+        if (existingByKey.has(key)) {
+          const idx = existingByKey.get(key);
+          state.leads[idx] = { ...state.leads[idx], ...normalized, id: state.leads[idx].id };
+          updated++;
+        } else {
+          normalized.id = deterministicImportId(company.id, key);
+          const newIdx = state.leads.length;
+          state.leads.push(normalized);
+          existingByKey.set(key, newIdx);
+          added++;
+        }
+      });
+
+      saveState();
+      return { added, updated };
+    },
+
+    setTargetOrForecast(year, month, scopeKey, patch) {
+      if (!state.targets) state.targets = {};
+      const key = `${year}-${month}:${scopeKey}`;
+      state.targets[key] = { ...(state.targets[key] || {}), ...patch };
+      saveState();
+    },
+
+    getTargetOrForecast(year, month, scopeKey) {
+      const key = `${year}-${month}:${scopeKey}`;
+      return (state.targets && state.targets[key]) || {};
+    },
+
+    setModelShowroomForecast(year, month, companyId, showroom, brand, model, forecastBuy, forecastSell) {
+      if (!state.targets) state.targets = {};
+      const key = `${year}-${month}:${companyId}:SR:${showroom}:${brand}:${model}`;
+      state.targets[key] = {
+        ...(state.targets[key] || {}),
+        forecastBuy: Math.max(0, Number(forecastBuy) || 0),
+        forecastSell: Math.max(0, Number(forecastSell) || 0)
+      };
+      saveState();
+    },
+
+    getModelShowroomForecast(year, month, companyId, showroom, brand, model) {
+      const key = `${year}-${month}:${companyId}:SR:${showroom}:${brand}:${model}`;
+      return (state.targets && state.targets[key]) || { forecastBuy: 0, forecastSell: 0 };
+    },
+
+    setAnnualPlanCell(year, scopeKey, kind, monthIdx, value) {
+      if (!state.annualPlans) state.annualPlans = {};
+      const key = `${year}:${scopeKey}`;
+      if (!state.annualPlans[key]) {
+        state.annualPlans[key] = { buy: Array(12).fill(0), sell: Array(12).fill(0) };
+      }
+      state.annualPlans[key][kind][monthIdx] = Number(value) || 0;
+      saveState();
+    },
+
+    setAnnualPlanBatch(year, planMap) {
+      if (!state.annualPlans) state.annualPlans = {};
+      Object.entries(planMap || {}).forEach(([scopeKey, val]) => {
+        const key = `${year}:${scopeKey}`;
+        state.annualPlans[key] = {
+          buy: Array.from({ length: 12 }, (_, i) => Number(val.buy?.[i]) || 0),
+          sell: Array.from({ length: 12 }, (_, i) => Number(val.sell?.[i]) || 0)
+        };
+      });
+      saveState();
+    },
+
+    getAnnualPlan(year, scopeKey) {
+      const key = `${year}:${scopeKey}`;
+      return (state.annualPlans && state.annualPlans[key]) || { buy: Array(12).fill(0), sell: Array(12).fill(0) };
+    },
+
+    getShowroomPlan(year, companyId, showroom, brand, model) {
+      const key = `${year}:${companyId}:${showroom}:${brand}:${model}`;
+      return (state.showroomPlans && state.showroomPlans[key]) || { buy: Array(12).fill(0), sell: Array(12).fill(0) };
+    },
+
+    // Save monthly Buy/Sell targets for a single Showroom & automatically roll up to Company annualPlans (Kế hoạch <year>)
+    saveShowroomMonthTargets(year, companyId, showroom, monthIdx, items) {
+      if (!state.showroomPlans) state.showroomPlans = {};
+      if (!state.annualPlans) state.annualPlans = {};
+      const co = state.companies.find((c) => c.id === companyId);
+      if (!co) throw new Error('Công ty không hợp lệ.');
+
+      // 1. Update showroomPlans for the edited (showroom, monthIdx)
+      (items || []).forEach(({ brand, model, buy, sell }) => {
+        const srKey = `${year}:${companyId}:${showroom}:${brand}:${model}`;
+        if (!state.showroomPlans[srKey]) {
+          state.showroomPlans[srKey] = { buy: Array(12).fill(0), sell: Array(12).fill(0) };
+        }
+        state.showroomPlans[srKey].buy[monthIdx] = Math.max(0, Number(buy) || 0);
+        state.showroomPlans[srKey].sell[monthIdx] = Math.max(0, Number(sell) || 0);
+      });
+
+      // 2. Roll up ALL showrooms of this company for (year, monthIdx) into state.annualPlans
+      const brandModels = {
+        KIA: ['Morning', 'Soluto', 'K3/Cerato', 'K5/Optima', 'Sonet', 'Seltos', 'CARENS', 'SPORTAGE', 'Sorento', 'Carnival', 'SEDONA', 'Xe Kia Khác'],
+        MAZDA: ['Mazda 2', 'Mazda 3', 'Mazda 6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'Xe Mazda Khác'],
+        PEUGEOT: ['Peugeot 2008', 'Peugeot 3008', 'Peugeot 5008', 'Peugeot 408', 'TRAVELLER', 'Xe Peugeot khác'],
+        BMW: ['3 Series', '4 Series', '5 SERIES', '7 SERIES', 'X3', 'X4', 'X5', 'X6', 'X7', 'Xe khác'],
+        MINI: ['MINI']
+      };
+      const showrooms = Array.isArray(co.showrooms) && co.showrooms.length ? co.showrooms : [showroom];
+      const ensurePlan = (scopeKey) => {
+        const k = `${year}:${scopeKey}`;
+        if (!state.annualPlans[k]) state.annualPlans[k] = { buy: Array(12).fill(0), sell: Array(12).fill(0) };
+        return state.annualPlans[k];
+      };
+
+      let coTotalBuy = 0;
+      let coTotalSell = 0;
+      Object.entries(brandModels).forEach(([brand, models]) => {
+        let brandBuy = 0;
+        let brandSell = 0;
+        models.forEach((model) => {
+          let mBuy = 0;
+          let mSell = 0;
+          showrooms.forEach((sr) => {
+            const sp = state.showroomPlans[`${year}:${companyId}:${sr}:${brand}:${model}`];
+            if (sp) {
+              mBuy += Number(sp.buy?.[monthIdx] || 0);
+              mSell += Number(sp.sell?.[monthIdx] || 0);
+            }
+          });
+          const mp = ensurePlan(`${companyId}:${brand}:${model}`);
+          mp.buy[monthIdx] = mBuy;
+          mp.sell[monthIdx] = mSell;
+          brandBuy += mBuy;
+          brandSell += mSell;
+        });
+        const bp = ensurePlan(`${companyId}:${brand}`);
+        bp.buy[monthIdx] = brandBuy;
+        bp.sell[monthIdx] = brandSell;
+        coTotalBuy += brandBuy;
+        coTotalSell += brandSell;
+      });
+
+      const cp = ensurePlan(`${companyId}:ALL`);
+      cp.buy[monthIdx] = coTotalBuy;
+      cp.sell[monthIdx] = coTotalSell;
+
+      saveState();
+      return { coTotalBuy, coTotalSell };
+    },
+
+    getCompanyShowroomsTargetSummary(year, companyId, monthIdx) {
+      const co = state.companies.find((c) => c.id === companyId);
+      if (!co) return { rows: [], total: { monthBuy: 0, monthSell: 0, yearBuy: 0, yearSell: 0 } };
+      const prefix = `${year}:${companyId}:`;
+      const srMap = new Map();
+      (co.showrooms || []).forEach((sr) => {
+        srMap.set(sr, { showroom: sr, monthBuy: 0, monthSell: 0, yearBuy: 0, yearSell: 0 });
+      });
+
+      Object.entries(state.showroomPlans || {}).forEach(([k, val]) => {
+        if (!k.startsWith(prefix)) return;
+        const rest = k.slice(prefix.length);
+        const parts = rest.split(':');
+        const sr = parts[0];
+        if (!srMap.has(sr)) srMap.set(sr, { showroom: sr, monthBuy: 0, monthSell: 0, yearBuy: 0, yearSell: 0 });
+        const item = srMap.get(sr);
+        item.monthBuy += Number(val.buy?.[monthIdx] || 0);
+        item.monthSell += Number(val.sell?.[monthIdx] || 0);
+        for (let m = 0; m < 12; m++) {
+          item.yearBuy += Number(val.buy?.[m] || 0);
+          item.yearSell += Number(val.sell?.[m] || 0);
+        }
+      });
+
+      const rows = Array.from(srMap.values());
+      const total = rows.reduce((acc, r) => ({
+        monthBuy: acc.monthBuy + r.monthBuy,
+        monthSell: acc.monthSell + r.monthSell,
+        yearBuy: acc.yearBuy + r.yearBuy,
+        yearSell: acc.yearSell + r.yearSell
+      }), { monthBuy: 0, monthSell: 0, yearBuy: 0, yearSell: 0 });
+      return { rows, total };
+    },
+
+    addLead(payload) {
+      const company = state.companies.find((c) => c.id === payload.companyId);
+      if (!company) throw new Error('Công ty không hợp lệ.');
+
+      // Enforce showroom ownership
+      if (company.showrooms.length > 0 && payload.showroom && !company.showrooms.includes(payload.showroom)) {
+        throw new Error(`Showroom "${payload.showroom}" không thuộc quyền quản lý của ${company.name}.`);
+      }
+
+      const lead = {
+        ...payload,
+        id: nextLeadId(company.id),
+        companyId: company.id,
+        companyName: company.name,
+        sellUsed: {
+          ...(payload.sellUsed || {}),
+          reportGroup: resolveReportGroup(payload.sellUsed?.model)
+        },
+        buyUsed: {
+          ...(payload.buyUsed || {}),
+          reportGroup: resolveReportGroup(payload.buyUsed?.model)
+        },
+        buyNew: {
+          ...(payload.buyNew || {})
+        },
+        updatedAt: new Date().toISOString(),
+        syncStatus: 'pending'
+      };
+      state.leads.unshift(lead);
+      saveState();
+      return lead;
+    },
+
+    updateLead(id, patch) {
+      const idx = state.leads.findIndex((l) => l.id === id);
+      if (idx === -1) return null;
+      const current = state.leads[idx];
+      const updated = {
+        ...current,
+        ...patch,
+        sellUsed: {
+          ...current.sellUsed,
+          ...(patch.sellUsed || {}),
+          reportGroup: resolveReportGroup((patch.sellUsed && patch.sellUsed.model !== undefined) ? patch.sellUsed.model : current.sellUsed.model)
+        },
+        buyUsed: {
+          ...current.buyUsed,
+          ...(patch.buyUsed || {}),
+          reportGroup: resolveReportGroup((patch.buyUsed && patch.buyUsed.model !== undefined) ? patch.buyUsed.model : current.buyUsed.model)
+        },
+        buyNew: {
+          ...current.buyNew,
+          ...(patch.buyNew || {})
+        },
+        updatedAt: new Date().toISOString(),
+        syncStatus: 'pending'
+      };
+      state.leads[idx] = updated;
+      saveState();
+      return updated;
+    },
+
+    deleteLead(id) {
+      const actor = this.getCurrentUser();
+      if (actor && actor.role === 'COMPANY_SUB') {
+        throw new Error('Tài khoản phụ (TVBH) không có quyền xóa hồ sơ khách hàng.');
+      }
+      const target = state.leads.find((l) => l.id === id);
+      if (actor && actor.role !== 'ADMIN' && target && target.companyId !== actor.companyId) {
+        throw new Error('Không được phép xóa hồ sơ thuộc Công ty khác.');
+      }
+      state.leads = state.leads.filter((l) => l.id !== id);
+      if (!Array.isArray(state.pendingDeletes)) state.pendingDeletes = [];
+      if (id && !state.pendingDeletes.includes(id)) {
+        state.pendingDeletes.push(id);
+      }
+      recordAudit('LEAD_DELETED', `Xóa hồ sơ ${id}${target ? ` (${target.companyName})` : ''}`, actor?.email);
+      saveState();
+    },
+
+    clearPendingDeletes(ids) {
+      const set = new Set(ids);
+      state.pendingDeletes = (state.pendingDeletes || []).filter((x) => !set.has(x));
+      saveState();
+    },
+
+    markLeadsSynced(ids) {
+      const set = new Set(ids);
+      state.leads.forEach((l) => {
+        if (set.has(l.id)) l.syncStatus = 'synced';
+      });
+      saveState();
+    },
+
+    mergePulledLeads(incomingLeads) {
+      const deletedSet = new Set(state.pendingDeletes || []);
+      const byId = new Map();
+      const byKey = new Map();
+      // Deduplicate existing local leads first if any duplicates exist
+      const cleanLocal = [];
+      state.leads.forEach((l) => {
+        if (!l.id || deletedSet.has(l.id)) return;
+        const k = buildLeadDedupKey(l);
+        if (byId.has(l.id) || byKey.has(k)) return;
+        const idx = cleanLocal.length;
+        cleanLocal.push(l);
+        byId.set(l.id, idx);
+        byKey.set(k, idx);
+      });
+      state.leads = cleanLocal;
+
+      let added = 0;
+      let updated = 0;
+
+      incomingLeads.forEach((item) => {
+        if (!item.id || deletedSet.has(item.id)) return;
+        const sellNorm = resolveBrandAndGroup(state.masterData, item.sellUsed?.brand, item.sellUsed?.model);
+        const buyNorm = resolveBrandAndGroup(state.masterData, item.buyUsed?.brand, item.buyUsed?.model);
+        const normalized = {
+          ...item,
+          showroom: normalizeShowroomName(item.showroom),
+          sellUsed: {
+            ...(item.sellUsed || {}),
+            brand: sellNorm.brand,
+            reportGroup: sellNorm.reportGroup
+          },
+          buyUsed: {
+            ...(item.buyUsed || {}),
+            brand: buyNorm.brand,
+            reportGroup: buyNorm.reportGroup
+          },
+          syncStatus: 'synced'
+        };
+        const dKey = buildLeadDedupKey(normalized);
+        if (byId.has(item.id)) {
+          state.leads[byId.get(item.id)] = normalized;
+          updated++;
+        } else if (byKey.has(dKey)) {
+          const idx = byKey.get(dKey);
+          const existing = state.leads[idx];
+          if ((normalized.updatedAt || '') >= (existing.updatedAt || '')) {
+            state.leads[idx] = normalized;
+            byId.set(normalized.id, idx);
+            updated++;
+          }
+        } else {
+          const newIdx = state.leads.length;
+          state.leads.push(normalized);
+          byId.set(item.id, newIdx);
+          byKey.set(dKey, newIdx);
+          added++;
+        }
+      });
+      saveState();
+      return { added, updated };
+    },
+
+    addSyncLog(entry) {
+      state.syncLogs.unshift({
+        id: 'LOG-' + String(Date.now()).slice(-6),
+        time: new Date().toISOString(),
+        ...entry
+      });
+      if (state.syncLogs.length > 50) state.syncLogs.length = 50;
+      saveState();
+    },
+
+    clearAllData() {
+      const actor = this.getCurrentUser();
+      if (!actor || actor.role !== 'ADMIN') {
+        throw new Error('Chỉ Tài khoản Admin mới có quyền xóa toàn bộ dữ liệu.');
+      }
+      state.leads = [];
+      state.syncLogs = [];
+      recordAudit('DATA_CLEARED', 'Xóa toàn bộ dữ liệu cục bộ', actor.email);
+      saveState();
+    },
+
+    // ---------- AUTHENTICATION & USER APPROVAL MANAGEMENT ----------
+    validateCredentials,
+    validateStrongPassword,
+
+    getCurrentUser() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return null;
+        const sess = JSON.parse(raw);
+        if (!sess || !sess.userId) return null;
+        const nowMs = Date.now();
+        // Tự động nâng cấp phiên cũ chưa có timestamp để không đá văng người đang đăng nhập
+        if (!sess.issuedAt || !sess.lastActivityAt) {
+          sess.issuedAt = nowMs;
+          sess.lastActivityAt = nowMs;
+          localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+        } else if ((nowMs - sess.lastActivityAt > IDLE_TIMEOUT_MS) || (nowMs - sess.issuedAt > MAX_SESSION_MS)) {
+          const expiredUser = (state.users || []).find((u) => u.id === sess.userId);
+          localStorage.removeItem(SESSION_KEY);
+          recordAudit('SESSION_EXPIRED', 'Phiên đăng nhập tự động hết hạn để bảo vệ an toàn dữ liệu', expiredUser?.email);
+          saveState();
+          return null;
+        }
+        const user = (state.users || []).find((u) => u.id === sess.userId && u.status === 'approved');
+        return user || null;
+      } catch {
+        return null;
+      }
+    },
+
+    touchSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return;
+        const sess = JSON.parse(raw);
+        if (!sess || !sess.userId) return;
+        sess.lastActivityAt = Date.now();
+        localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+      } catch {}
+    },
+
+    async login(email, password, selectedCompanyId) {
+      await passwordMigrationPromise;
+      const { email: normEmail, password: normPwd } = validateCredentials(email, password);
+      checkLoginRateLimit(normEmail);
+      const user = (state.users || []).find((u) => u.email.toLowerCase() === normEmail);
+      const okPwd = user ? await verifyUserPassword(user, normPwd) : false;
+      if (!user || !okPwd) {
+        const rec = recordLoginFailure(normEmail);
+        recordAudit('LOGIN_FAIL', `Đăng nhập thất bại lần ${rec.count}/${MAX_LOGIN_ATTEMPTS}`, normEmail);
+        saveState();
+        if (rec.count >= MAX_LOGIN_ATTEMPTS) {
+          throw new Error('Nhập sai quá 5 lần. Tài khoản tạm bị khóa 5 phút để chống dò mật khẩu.');
+        }
+        throw new Error(`Email hoặc mật khẩu không chính xác (còn ${MAX_LOGIN_ATTEMPTS - rec.count} lần thử).`);
+      }
+      if (user.status === 'pending') {
+        throw new Error('Tài khoản của bạn đang chờ Quản trị chính phê duyệt. Vui lòng quay lại sau khi được cấp quyền.');
+      }
+      if (user.status === 'rejected') {
+        throw new Error('Yêu cầu đăng ký tài khoản đã bị từ chối. Vui lòng liên hệ Quản trị chính.');
+      }
+      if (user.status === 'locked') {
+        throw new Error('Tài khoản đang bị tạm khóa. Vui lòng liên hệ Quản trị chính.');
+      }
+      if (user.role !== 'ADMIN') {
+        if (!selectedCompanyId || selectedCompanyId === 'ADMIN') {
+          throw new Error('Vui lòng chọn đúng Công ty tỉnh thành của tài khoản bạn.');
+        }
+        if (user.companyId !== selectedCompanyId) {
+          throw new Error(`Tài khoản này thuộc ${user.companyName}, không được phép đăng nhập vào công ty khác.`);
+        }
+      }
+      clearLoginFailure(normEmail);
+      const nowMs = Date.now();
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: user.id, issuedAt: nowMs, lastActivityAt: nowMs }));
+      recordAudit('LOGIN_SUCCESS', `Đăng nhập thành công (${user.role} · ${user.companyName})`, user.email);
+      saveState();
+      return user;
+    },
+
+    logout() {
+      const actor = this.getCurrentUser();
+      localStorage.removeItem(SESSION_KEY);
+      if (actor) {
+        recordAudit('LOGOUT', 'Đăng xuất khỏi hệ thống', actor.email);
+        saveState();
+      } else {
+        listeners.forEach((fn) => fn(state));
+      }
+    },
+
+    async changeOwnPassword(currentPassword, newPassword) {
+      await passwordMigrationPromise;
+      const actor = this.getCurrentUser();
+      if (!actor) throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      const okOld = await verifyUserPassword(actor, currentPassword);
+      if (!okOld) throw new Error('Mật khẩu hiện tại không chính xác.');
+      const strongNew = validateStrongPassword(newPassword);
+      if (currentPassword === strongNew) throw new Error('Mật khẩu mới phải khác mật khẩu hiện tại.');
+      const hashed = await hashPasswordPBKDF2(strongNew);
+      const idx = (state.users || []).findIndex((u) => u.id === actor.id);
+      if (idx === -1) throw new Error('Không tìm thấy tài khoản.');
+      state.users[idx] = {
+        ...state.users[idx],
+        passwordHash: hashed.hash,
+        passwordSalt: hashed.salt,
+        hashAlgo: hashed.algo
+      };
+      delete state.users[idx].password;
+      recordAudit('PASSWORD_CHANGED', 'Người dùng tự đổi mật khẩu thành công', actor.email);
+      saveState();
+    },
+
+    async registerAccount({ email, password, fullName, companyId, requestedRole }) {
+      await passwordMigrationPromise;
+      const { email: normEmail, password: normPwd } = validateCredentials(email, password);
+      validateStrongPassword(normPwd);
+      const name = String(fullName || '').trim();
+      if (!name) throw new Error('Vui lòng nhập họ và tên người dùng.');
+      const co = state.companies.find((c) => c.id === companyId);
+      if (!co) throw new Error('Vui lòng chọn 1 trong 21 Công ty tỉnh thành.');
+
+      const exists = (state.users || []).find((u) => u.email.toLowerCase() === normEmail);
+      if (exists) {
+        if (exists.status === 'pending') {
+          throw new Error('Email này đã đăng ký và đang chờ Quản trị chính phê duyệt.');
+        }
+        throw new Error('Email @thaco.com.vn này đã tồn tại trong hệ thống.');
+      }
+
+      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN'];
+      const role = allowedRoles.includes(requestedRole) ? requestedRole : 'COMPANY_SUB';
+      const hashed = await hashPasswordPBKDF2(normPwd);
+      const newUser = {
+        id: 'USR-' + String(Date.now()).slice(-6),
+        email: normEmail,
+        passwordHash: hashed.hash,
+        passwordSalt: hashed.salt,
+        hashAlgo: hashed.algo,
+        fullName: name,
+        role,
+        companyId: co.id,
+        companyName: co.name,
+        status: 'pending',
+        createdAt: new Date().toISOString()
+      };
+      state.users.push(newUser);
+      recordAudit('USER_REGISTERED', `Đăng ký tài khoản mới chờ duyệt (${role} · ${co.name})`, normEmail);
+      saveState();
+      return newUser;
+    },
+
+    async createApprovedUserByAdmin({ email, password, fullName, companyId, role }) {
+      await passwordMigrationPromise;
+      const actor = this.getCurrentUser();
+      if (!actor || actor.role !== 'ADMIN') {
+        throw new Error('Chỉ Tài khoản Admin mới có quyền tạo tài khoản.');
+      }
+      const { email: normEmail, password: normPwd } = validateCredentials(email, password);
+      validateStrongPassword(normPwd);
+      const name = String(fullName || '').trim();
+      if (!name) throw new Error('Vui lòng nhập họ tên.');
+      if ((state.users || []).some((u) => u.email.toLowerCase() === normEmail)) {
+        throw new Error('Email này đã tồn tại trong hệ thống.');
+      }
+      const co = state.companies.find((c) => c.id === companyId);
+      if (!co) throw new Error('Vui lòng chọn Công ty tỉnh thành.');
+      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN'];
+      const normRole = allowedRoles.includes(role) ? role : 'COMPANY_SUB';
+      const hashed = await hashPasswordPBKDF2(normPwd);
+      const u = {
+        id: 'USR-' + String(Date.now()).slice(-6),
+        email: normEmail,
+        passwordHash: hashed.hash,
+        passwordSalt: hashed.salt,
+        hashAlgo: hashed.algo,
+        fullName: name,
+        role: normRole,
+        companyId: co.id,
+        companyName: co.name,
+        status: 'approved',
+        createdAt: new Date().toISOString()
+      };
+      state.users.push(u);
+      recordAudit('USER_CREATED', `Admin cấp tài khoản ${normEmail} (${normRole} · ${co.name})`, actor.email);
+      saveState();
+      return u;
+    },
+
+    async updateUserByAdmin(userId, patch) {
+      await passwordMigrationPromise;
+      const actor = this.getCurrentUser();
+      if (!actor || actor.role !== 'ADMIN') {
+        throw new Error('Chỉ Tài khoản Admin mới có quyền chỉnh sửa tài khoản.');
+      }
+      const idx = (state.users || []).findIndex((u) => u.id === userId);
+      if (idx === -1) return;
+      const nextPatch = { ...patch };
+      if (nextPatch.password !== undefined) {
+        validateStrongPassword(nextPatch.password);
+        const hashed = await hashPasswordPBKDF2(nextPatch.password);
+        nextPatch.passwordHash = hashed.hash;
+        nextPatch.passwordSalt = hashed.salt;
+        nextPatch.hashAlgo = hashed.algo;
+        delete nextPatch.password;
+      }
+      state.users[idx] = { ...state.users[idx], ...nextPatch };
+      delete state.users[idx].password;
+      recordAudit('USER_UPDATED', `Admin cập nhật tài khoản ${state.users[idx].email}`, actor.email);
+      saveState();
+    },
+
+    deleteUserByAdmin(userId) {
+      const actor = this.getCurrentUser();
+      if (!actor || actor.role !== 'ADMIN') {
+        throw new Error('Chỉ Tài khoản Admin mới có quyền xóa tài khoản.');
+      }
+      const target = (state.users || []).find((u) => u.id === userId);
+      state.users = (state.users || []).filter((u) => u.id !== userId || u.role === 'ADMIN');
+      if (target && target.role !== 'ADMIN') {
+        recordAudit('USER_DELETED', `Admin xóa tài khoản ${target.email}`, actor.email);
+      }
+      saveState();
+    }
+  };
+})();

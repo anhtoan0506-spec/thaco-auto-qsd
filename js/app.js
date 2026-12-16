@@ -1,0 +1,3421 @@
+// THACO AUTO V2.1 — Executive 25-Col Report + Real-time Dashboard + Isolated Company Portals
+(function () {
+  const now = new Date();
+  const ui = {
+    adminTab: 'dashboard', // 'dashboard' | 'report' | 'profit' | 'ledger' | 'users' | 'settings'
+    adminActingCompanyId: null, // When Admin switches to operate a specific provincial company
+    companyTab: 'entry', // 'entry' | 'dashboard' | 'report'
+    reportSubTab: 'realtime', // 'realtime' | 'plan' | 'actual'
+    expandedBrands: {}, // { KIA: true, ... }
+    ledgerSubTab: 'all',
+    authMode: 'login', // 'login' | 'register'
+    reportDate: {
+      year: now.getFullYear(),
+      month: now.getMonth() + 1,
+      day: now.getDate()
+    },
+    manualDateOverride: false,
+    lastAutoDateKey: `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`,
+    dashboardMonth: now.getMonth() + 1, // 'ALL' | 1..12
+    targetEditor: {
+      year: 2027,
+      companyId: 'CO-01',
+      showroom: '',
+      month: 1
+    },
+    filters: {
+      companyId: 'ALL',
+      month: 'ALL',
+      search: '',
+      ledgerYear: 'ALL',
+      ledgerMonth: 'ALL',
+      ledgerSource: 'ALL',
+      ledgerStatus: 'ALL',
+      ledgerModel: 'ALL'
+    }
+  };
+
+  const SVG_ICONS = {
+    dashboard: '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+    report: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-6"/></svg>',
+    targets: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
+    profit: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
+    ledger: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>',
+    users: '<svg class="ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>',
+    settings: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4"/></svg>',
+    entry: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
+  };
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtNum(n) {
+    return Number(n || 0).toLocaleString('vi-VN');
+  }
+
+  function fmtCell(n) {
+    const v = Number(n || 0);
+    return v === 0 ? '' : v.toLocaleString('vi-VN');
+  }
+
+  function fmtMoney(n) {
+    const val = Number(n || 0);
+    if (!val) return '0 tr';
+    return `${val.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tr`;
+  }
+
+  function statusBadge(status) {
+    const s = String(status || '').trim().toUpperCase();
+    if (!s) return '<span class="badge badge-slate">—</span>';
+    if (s === 'BOOKING' || s === 'ĐÃ XHĐ') return `<span class="badge badge-green">${esc(s)}</span>`;
+    if (s.includes('GDTD')) return `<span class="badge badge-amber">${esc(s)}</span>`;
+    if (s.includes('KHQT')) return `<span class="badge badge-blue">${esc(s)}</span>`;
+    if (s === 'FAIL') return `<span class="badge badge-red">FAIL</span>`;
+    return `<span class="badge badge-slate">${esc(s)}</span>`;
+  }
+
+  function toast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s';
+      setTimeout(() => el.remove(), 260);
+    }, 3600);
+  }
+
+  function getCurrentUser() {
+    return window.AppStore.getCurrentUser();
+  }
+
+  function getActiveCompany(state) {
+    const user = getCurrentUser();
+    if (!user) return null;
+    if (user.role === 'ADMIN') {
+      if (!ui.adminActingCompanyId) return null;
+      return state.companies.find((c) => c.id === ui.adminActingCompanyId) || null;
+    }
+    return state.companies.find((c) => c.id === user.companyId) || state.companies[0];
+  }
+
+  function isAdminActingAsCompany(user) {
+    return Boolean(user && user.role === 'ADMIN' && ui.adminActingCompanyId);
+  }
+
+  function getScopedLeads(state) {
+    const user = getCurrentUser();
+    if (!user) return [];
+    if (user.role === 'ADMIN' && ui.adminActingCompanyId) {
+      return window.Analytics.filterLeads(state.leads, {
+        companyId: ui.adminActingCompanyId,
+        month: ui.filters.month
+      });
+    }
+    if (user.role !== 'ADMIN') {
+      // STRICT ISOLATION: Company Admin / Main / Sub only sees leads of their own provincial company
+      return window.Analytics.filterLeads(state.leads, {
+        companyId: user.companyId,
+        month: ui.filters.month
+      });
+    }
+    return window.Analytics.filterLeads(state.leads, {
+      companyId: ui.filters.companyId,
+      month: ui.filters.month
+    });
+  }
+
+  // ---------- AUTH SCREEN ----------
+  function showAuthAlert(msg, type) {
+    const el = document.getElementById('auth-alert');
+    if (!el) return;
+    if (!msg) { el.hidden = true; return; }
+    el.textContent = msg;
+    el.className = `auth-alert ${type || 'error'}`;
+    el.hidden = false;
+  }
+
+  function renderAuthScreen(state) {
+    const loginComp = document.getElementById('login-company');
+    const regComp = document.getElementById('reg-company');
+    const prevLogin = loginComp.value;
+    const prevReg = regComp.value;
+
+    const compListHtml = state.companies.map((c) =>
+      `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)} (${esc(c.region)})</option>`
+    ).join('');
+
+    loginComp.innerHTML = `<option value="ADMIN">👑 Quản trị Tập đoàn (Admin)</option>${compListHtml}`;
+    regComp.innerHTML = `<option value="">-- Chọn 1 trong 21 Công ty tỉnh thành --</option>${compListHtml}`;
+
+    if (prevLogin) loginComp.value = prevLogin;
+    if (prevReg) regComp.value = prevReg;
+
+    document.getElementById('tab-login').classList.toggle('active', ui.authMode === 'login');
+    document.getElementById('tab-register').classList.toggle('active', ui.authMode === 'register');
+    document.getElementById('login-form').hidden = ui.authMode !== 'login';
+    document.getElementById('register-form').hidden = ui.authMode !== 'register';
+  }
+
+  // ---------- CHROME (SEPARATED ADMIN & COMPANY PORTALS) ----------
+  function renderChrome(state, user) {
+    const sidebar = document.getElementById('sidebar');
+    const portalLabel = document.getElementById('sidebar-portal-label');
+    const profileCard = document.getElementById('user-profile-card');
+    const nav = document.getElementById('nav-menu');
+    const filtersEl = document.getElementById('topbar-filters');
+
+    const monthOpts = ['<option value="ALL">Cả năm</option>'];
+    for (let m = 1; m <= 12; m++) {
+      monthOpts.push(`<option value="${m}" ${String(ui.filters.month) === String(m) ? 'selected' : ''}>Tháng ${m}</option>`);
+    }
+
+    const actingAsCompany = isAdminActingAsCompany(user);
+
+    if ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !actingAsCompany) {
+      const isGlobalAdmin = user.role === 'ADMIN';
+      const allowedTabs = isGlobalAdmin
+        ? ['dashboard', 'report', 'targets', 'profit', 'ledger', 'users', 'settings']
+        : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger'];
+      if (!allowedTabs.includes(ui.adminTab)) ui.adminTab = 'dashboard';
+
+      sidebar.classList.add('portal-admin');
+      sidebar.classList.remove('portal-user');
+      const co = !isGlobalAdmin ? getActiveCompany(state) : null;
+      if (isGlobalAdmin) {
+        portalLabel.textContent = '';
+        portalLabel.style.display = 'none';
+      } else {
+        portalLabel.style.display = '';
+        portalLabel.textContent = `${co ? co.name : user.companyName} · QUẢN TRỊ CTY`;
+      }
+
+      const compSwitchOpts = ['<option value="">-- Vào giao diện Công ty --</option>']
+        .concat(state.companies.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`))
+        .join('');
+      const initials = isGlobalAdmin
+        ? 'AD'
+        : (String(user.fullName || 'QC').split(/\s+/).slice(-2).map((w) => w[0] || '').join('').toUpperCase() || 'QC');
+      profileCard.innerHTML = `
+        ${isGlobalAdmin ? `
+          <div class="sidebar-switcher">
+            <label for="admin-act-company">Thao tác tại Công ty</label>
+            <select id="admin-act-company">${compSwitchOpts}</select>
+          </div>
+        ` : ''}
+        <div class="sidebar-user-row">
+          <div class="sidebar-avatar ${isGlobalAdmin ? '' : 'user-av'}">${esc(initials)}</div>
+          <div style="min-width:0;flex:1">
+            <div class="user-profile-name" style="font-size:12.5px">${esc(user.fullName)}</div>
+            <div class="user-profile-email" style="font-size:11px;overflow:hidden;text-overflow:ellipsis">${esc(user.email)}</div>
+          </div>
+        </div>
+      `;
+
+      const pendingUsers = (state.users || []).filter((u) => u.status === 'pending').length;
+      const pendingSync = state.leads.filter((l) => l.syncStatus === 'pending').length;
+      const coLeadsCount = !isGlobalAdmin && co ? state.leads.filter((l) => l.companyId === co.id).length : 0;
+
+      nav.innerHTML = `
+        <div class="nav-group-label">Điều hành</div>
+        <button class="nav-item ${ui.adminTab === 'dashboard' ? 'active' : ''}" data-admin-tab="dashboard">
+          ${SVG_ICONS.dashboard}<span>Dashboard Quản trị</span>
+        </button>
+        <button class="nav-item ${ui.adminTab === 'report' ? 'active' : ''}" data-admin-tab="report">
+          ${SVG_ICONS.report}<span>Báo cáo (25 cột)</span>
+        </button>
+        <button class="nav-item ${ui.adminTab === 'targets' ? 'active' : ''}" data-admin-tab="targets">
+          ${SVG_ICONS.targets}<span>Chỉ tiêu${isGlobalAdmin ? '' : ' (Cty)'}</span>
+        </button>
+
+        <div class="nav-group-label">${isGlobalAdmin ? 'Tài chính &amp; Chứng từ' : 'Nghiệp vụ &amp; Tài chính'}</div>
+        ${!isGlobalAdmin ? `
+          <button class="nav-item ${ui.adminTab === 'entry' ? 'active' : ''}" data-admin-tab="entry">
+            ${SVG_ICONS.entry}<span>Nhập thông tin KH</span>
+            <span class="nav-pill">${coLeadsCount}</span>
+          </button>
+        ` : ''}
+        <button class="nav-item ${ui.adminTab === 'profit' ? 'active' : ''}" data-admin-tab="profit">
+          ${SVG_ICONS.profit}<span>Lợi nhuận gộp</span>
+        </button>
+        <button class="nav-item ${ui.adminTab === 'ledger' ? 'active' : ''}" data-admin-tab="ledger">
+          ${SVG_ICONS.ledger}<span>Bảng kê mua bán</span>
+        </button>
+        ${isGlobalAdmin ? `
+          <div class="nav-group-label">Hệ thống</div>
+          <button class="nav-item ${ui.adminTab === 'users' ? 'active' : ''}" data-admin-tab="users">
+            ${SVG_ICONS.users}<span>Quản lý Tài khoản</span>
+            ${pendingUsers > 0 ? `<span class="nav-pill" style="background:var(--thaco-red)">${pendingUsers}</span>` : ''}
+          </button>
+          <button class="nav-item ${ui.adminTab === 'settings' ? 'active' : ''}" data-admin-tab="settings">
+            ${SVG_ICONS.settings}<span>Sheet Tổng &amp; 21 Cty</span>
+            ${pendingSync > 0 ? `<span class="nav-pill warn">${pendingSync}</span>` : ''}
+          </button>
+        ` : ''}
+      `;
+
+      const compOpts = ['<option value="ALL">Toàn Tập Đoàn (21 Công ty)</option>'];
+      state.companies.forEach((c) => {
+        compOpts.push(`<option value="${esc(c.id)}" ${ui.filters.companyId === c.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`);
+      });
+
+      const showCompFilter = isGlobalAdmin && (ui.adminTab === 'profit' || ui.adminTab === 'ledger');
+      const showMonthFilter = ui.adminTab === 'profit' || ui.adminTab === 'ledger';
+      filtersEl.innerHTML = `
+        ${!isGlobalAdmin && co ? `<span class="badge badge-blue" style="padding:6px 10px">🔒 ${esc(co.name)}</span>` : ''}
+        ${showCompFilter ? `<select id="top-filter-company">${compOpts.join('')}</select>` : ''}
+        ${showMonthFilter ? `<select id="top-filter-month">${monthOpts.join('')}</select>` : ''}
+        ${renderReportDateControls(user)}
+        ${!isGlobalAdmin && ui.adminTab === 'entry' ? '<button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>' : ''}
+        ${isGlobalAdmin ? '<button class="btn btn-primary" id="btn-pull-master">↓ Kéo Sheet Tổng</button>' : ''}
+      `;
+
+      const coName = co ? co.name : '';
+      const titles = {
+        dashboard: isGlobalAdmin
+          ? ['Dashboard Quản trị xe Du lịch Đã Qua Sử Dụng', 'Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho toàn quốc']
+          : [`Dashboard Quản trị — ${coName}`, `Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho riêng của ${coName}`],
+        entry: [`Nhập thông tin Khách hàng — ${coName}`, `Showroom quản lý: ${co ? co.showrooms.join(', ') : ''} · Dữ liệu cô lập theo đơn vị`],
+        report: isGlobalAdmin
+          ? ['BÁO CÁO TỔNG HỢP XE DU LỊCH ĐÃ QUA SỬ DỤNG - KHỐI BÁN LẺ', 'Thống kê theo Thương hiệu/Dòng xe và 21 Công ty tỉnh thành']
+          : [`Báo cáo Đơn vị — ${coName}`, `Dữ liệu cô lập hoàn toàn · Chỉ hiển thị số liệu của ${coName}`],
+        targets: isGlobalAdmin
+          ? ['Giao & Cập nhật Chỉ tiêu Mua - Bán theo Showroom', 'Chọn Công ty, Showroom, Tháng và nhập số lượng theo từng Dòng xe · Tự động đổ về Báo cáo Kế hoạch năm']
+          : [`Nhập Chỉ tiêu Mua - Bán theo Showroom — ${coName}`, 'Chỉ được nhập và lưu chỉ tiêu cho các Showroom thuộc công ty mình quản lý'],
+        profit: isGlobalAdmin
+          ? ['Báo cáo Lợi nhuận gộp', 'Đối chiếu Giá bán XHĐ - Giá mua vào - Chi phí tân trang (Xe mua ngoài)']
+          : [`Báo cáo Lợi nhuận gộp — ${coName}`, `Đối chiếu Giá bán XHĐ - Giá mua vào - Chi phí tân trang riêng của ${coName}`],
+        ledger: isGlobalAdmin
+          ? ['Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng', 'Chi tiết chứng từ Thu mua vào & Bán ra toàn hệ thống']
+          : [`Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng — ${coName}`, `Chi tiết chứng từ Thu mua vào & Bán ra riêng của ${coName}`],
+        users: ['Quản lý & Phê duyệt Tài khoản (21 Công ty)', 'Phê duyệt yêu cầu đăng ký @thaco.com.vn · Phân quyền Tài khoản'],
+        settings: ['Cấu hình 1 Google Sheet Tổng & 21 Công ty', 'Toàn bộ 21 công ty khi ấn Lưu đều đổ dữ liệu về 1 link Sheet Tổng duy nhất']
+      };
+      document.getElementById('page-title').textContent = titles[ui.adminTab][0];
+      document.getElementById('page-subtitle').textContent = titles[ui.adminTab][1];
+    } else {
+      sidebar.classList.add('portal-user');
+      sidebar.classList.remove('portal-admin');
+      const co = getActiveCompany(state);
+      const isMain = actingAsCompany || user.role === 'COMPANY_MAIN';
+      if (!isMain) ui.companyTab = 'entry'; // COMPANY_SUB strictly locked to data entry only
+
+      portalLabel.style.display = '';
+      portalLabel.textContent = actingAsCompany
+        ? `ADMIN → ${co.name}`
+        : (isMain ? co.name : `${co.name} · TVBH`);
+
+      const adminSwitchBackHtml = actingAsCompany ? `
+        <button type="button" class="btn btn-sm" id="btn-back-admin" style="margin-bottom:8px;width:100%;background:var(--thaco-red);color:#fff">← Quay lại Cổng Admin</button>
+        <div class="sidebar-switcher">
+          <label for="admin-act-company">Đổi Công ty đang thao tác</label>
+          <select id="admin-act-company">
+            ${state.companies.map((c) => `<option value="${esc(c.id)}" ${c.id === co.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
+          </select>
+        </div>
+      ` : '';
+
+      const initials = String(user.fullName || 'TV').split(/\s+/).slice(-2).map((w) => w[0] || '').join('').toUpperCase() || 'TV';
+      profileCard.innerHTML = `
+        ${adminSwitchBackHtml}
+        <div class="sidebar-user-row">
+          <div class="sidebar-avatar ${actingAsCompany ? '' : 'user-av'}">${esc(initials)}</div>
+          <div style="min-width:0;flex:1">
+            <div class="user-profile-name" style="font-size:12.5px">${esc(user.fullName)}</div>
+            <div class="user-profile-email" style="font-size:11px;overflow:hidden;text-overflow:ellipsis">${esc(user.email)}</div>
+          </div>
+        </div>
+      `;
+
+      const coLeadsCount = state.leads.filter((l) => l.companyId === co.id).length;
+      nav.innerHTML = `
+        <div class="nav-group-label">Nghiệp vụ đơn vị</div>
+        <button class="nav-item ${ui.companyTab === 'entry' ? 'active' : ''}" data-company-tab="entry">
+          ${SVG_ICONS.entry}<span>Nhập thông tin KH</span>
+          <span class="nav-pill">${coLeadsCount}</span>
+        </button>
+        ${isMain ? `
+          <div class="nav-group-label">Điều hành &amp; Kế hoạch</div>
+          <button class="nav-item ${ui.companyTab === 'dashboard' ? 'active' : ''}" data-company-tab="dashboard">
+            ${SVG_ICONS.dashboard}<span>Dashboard Đơn vị</span>
+          </button>
+          <button class="nav-item ${ui.companyTab === 'report' ? 'active' : ''}" data-company-tab="report">
+            ${SVG_ICONS.report}<span>Báo cáo (25 cột)</span>
+          </button>
+          <button class="nav-item ${ui.companyTab === 'targets' ? 'active' : ''}" data-company-tab="targets">
+            ${SVG_ICONS.targets}<span>Chỉ tiêu</span>
+          </button>
+        ` : ''}
+      `;
+
+      filtersEl.innerHTML = `
+        <span class="badge badge-blue" style="padding:6px 10px">🔒 ${esc(co.name)}</span>
+        ${renderReportDateControls(user)}
+        <button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>
+      `;
+
+      const cTitles = {
+        entry: `Nhập thông tin Khách hàng — ${co.name}`,
+        dashboard: `Dashboard Đơn vị — ${co.name}`,
+        report: `Báo cáo Thực hiện — ${co.name}`,
+        targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`
+      };
+      document.getElementById('page-title').textContent = cTitles[ui.companyTab];
+      document.getElementById('page-subtitle').textContent = isMain
+        ? `Showroom quản lý: ${co.showrooms.join(', ') || 'Chưa cấu hình'} · Tài khoản chính (Xem toàn bộ đơn vị)`
+        : `Showroom quản lý: ${co.showrooms.join(', ') || 'Chưa cấu hình'} · Tài khoản phụ (Chỉ nhập liệu khách hàng)`;
+    }
+  }
+
+  function renderReportDateControls(user) {
+    if (!user) return '';
+    const acting = isAdminActingAsCompany(user);
+    const isDash = ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
+                   ((user.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'dashboard');
+    const isRpt = ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'report') ||
+                  ((user.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'report');
+    if (!isDash && !isRpt) return '';
+
+    const activeMonth = isDash ? ui.dashboardMonth : ui.reportDate.month;
+    const realNow = new Date();
+    const maxYear = Math.max(2027, realNow.getFullYear() + 1, ui.reportDate.year);
+    const yearsArr = [];
+    for (let y = maxYear; y >= 2025; y--) yearsArr.push(y);
+    const yOpts = yearsArr.map((y) =>
+      `<option value="${y}" ${ui.reportDate.year === y ? 'selected' : ''}>Năm ${y}</option>`
+    );
+    const mOpts = isDash
+      ? [`<option value="ALL" ${activeMonth === 'ALL' ? 'selected' : ''}>Tất cả tháng</option>`]
+      : [];
+    for (let m = 1; m <= 12; m++) {
+      mOpts.push(`<option value="${m}" ${Number(activeMonth) === m ? 'selected' : ''}>Tháng ${m}</option>`);
+    }
+    const showDay = !(isDash && activeMonth === 'ALL');
+    const numM = showDay ? Number(activeMonth) : 12;
+    const maxD = new Date(ui.reportDate.year, numM, 0).getDate();
+    const dOpts = [];
+    for (let d = 1; d <= maxD; d++) {
+      dOpts.push(`<option value="${d}" ${ui.reportDate.day === d ? 'selected' : ''}>Đến ngày ${d}/${numM}</option>`);
+    }
+    const todayBtn = ui.manualDateOverride
+      ? `<button type="button" id="btn-rpt-today" title="Quay về ngày/tháng thực tế hôm nay" style="border:none;background:transparent;color:var(--thaco-blue);font-size:12px;font-weight:700;cursor:pointer;padding:2px 6px">⟳ Hôm nay</button>`
+      : '';
+    return `
+      <div class="topbar-date-pill">
+        <select id="rpt-year" title="Năm báo cáo">${yOpts.join('')}</select>
+        <select id="rpt-month" title="Tháng báo cáo">${mOpts.join('')}</select>
+        ${showDay ? `<select id="rpt-day" title="Tính lũy kế đến ngày">${dOpts.join('')}</select>` : ''}
+        ${todayBtn}
+      </div>
+    `;
+  }
+
+  function syncReportDateToRealTime(force) {
+    const cur = new Date();
+    const y = cur.getFullYear();
+    const m = cur.getMonth() + 1;
+    const d = cur.getDate();
+    const todayKey = `${y}-${m}-${d}`;
+    const dateChanged = todayKey !== ui.lastAutoDateKey;
+    ui.lastAutoDateKey = todayKey;
+
+    if (force || (dateChanged && !ui.manualDateOverride)) {
+      ui.reportDate.year = y;
+      ui.reportDate.month = m;
+      ui.reportDate.day = d;
+      if (force || ui.dashboardMonth !== 'ALL') {
+        ui.dashboardMonth = m;
+      }
+      if (force) ui.manualDateOverride = false;
+      render();
+    }
+  }
+
+  function updateManualDateOverrideFlag() {
+    const cur = new Date();
+    const isToday = ui.reportDate.year === cur.getFullYear()
+      && ui.reportDate.month === (cur.getMonth() + 1)
+      && ui.reportDate.day === cur.getDate();
+    ui.manualDateOverride = !isToday;
+  }
+
+  // ---------- SHARED 25-COLUMN REPORT TABLE RENDERER ----------
+  function render25ColHeader(firstColTitle) {
+    const { year, month, day } = ui.reportDate;
+    const prevM = month === 1 ? 12 : month - 1;
+    const prevY = month === 1 ? year - 1 : year;
+    const prevLabel = month === 1 ? `TH THÁNG ${prevM}/${prevY}` : `TH THÁNG ${prevM}`;
+    return `
+      <thead>
+        <tr>
+          <th rowspan="3" class="col-sticky">${esc(firstColTitle)}</th>
+          <th colspan="2" class="hg-prev">${prevLabel}</th>
+          <th colspan="3" class="hg-carry">CÒN LẠI CHUYỂN SANG THÁNG ${month}/${year}</th>
+          <th colspan="7" class="hg-target">CHỈ TIÊU THÁNG ${month}/${year}</th>
+          <th colspan="7" class="hg-cur">LŨY KẾ THỰC HIỆN ĐẾN NGÀY ${day}/${month}/${year}</th>
+          <th rowspan="2" class="hg-rem">CÒN LẠI<br>ĐẾN ${day}/${month}</th>
+          <th colspan="2" rowspan="2" class="hg-fc-buy">DỰ KIẾN TH</th>
+          <th rowspan="3" class="hg-nb-m">LŨY KẾ<br>THỰC HIỆN<br>XE QSD NỘI<br>BỘ THÁNG ${month}</th>
+          <th rowspan="3" class="hg-nb-y">LŨY KẾ<br>THỰC HIỆN<br>XE QSD NỘI<br>BỘ NĂM ${year}</th>
+        </tr>
+        <tr>
+          <th rowspan="2" class="hg-prev">Mua<br>KHĐ</th>
+          <th rowspan="2" class="hg-prev">Bán<br>XHĐ</th>
+          <th colspan="2" class="hg-carry">Bán xe QSD</th>
+          <th rowspan="2" class="hg-carry">CUNG ỨNG</th>
+          <th colspan="3" class="hg-target">Mua</th>
+          <th colspan="4" class="hg-target">Bán</th>
+          <th colspan="3" class="hg-cur">Mua</th>
+          <th colspan="4" class="hg-cur">Bán</th>
+        </tr>
+        <tr>
+          <th class="hg-carry">GDTD</th>
+          <th class="hg-carry">HĐ TỒN</th>
+          <th class="hg-target">KHQT</th>
+          <th class="hg-target">GDTD</th>
+          <th class="hg-target">KHĐ</th>
+          <th class="hg-target">KHQT</th>
+          <th class="hg-target">GDTD</th>
+          <th class="hg-target">KHĐ</th>
+          <th class="hl-gold">XHĐ</th>
+          <th class="hg-cur">KHQT</th>
+          <th class="hg-cur">GDTD</th>
+          <th class="hg-cur">KHĐ</th>
+          <th class="hg-cur">KHQT</th>
+          <th class="hg-cur">GDTD</th>
+          <th class="hg-cur">KHĐ</th>
+          <th class="hl-gold">XHĐ</th>
+          <th class="hg-rem">TỒN KHO</th>
+          <th class="hg-fc-buy">Mua</th>
+          <th class="hg-fc-sell">Bán</th>
+        </tr>
+      </thead>
+    `;
+  }
+
+  function render25ColRow(r, editable) {
+    const cls = r.rowType === 'grand-total'
+      ? 'row-grand-total'
+      : (r.rowType === 'subtotal' || r.rowType === 'region-total')
+        ? 'row-subtotal'
+        : r.rowType === 'company'
+          ? 'row-company'
+          : r.rowType === 'model' ? 'row-model' : 'row-brand';
+
+    const canEdit = editable && r.scopeKey && (r.rowType === 'brand' || r.rowType === 'model' || r.rowType === 'company');
+    const ed = (field, val, extraCls = '') => {
+      if (!canEdit) return `<td class="${extraCls}">${fmtCell(val)}</td>`;
+      return `<td class="editable-cell ${extraCls}" data-edit-target="${esc(r.scopeKey)}" data-field="${field}" title="Nhấp để sửa">${fmtCell(val)}</td>`;
+    };
+
+    const isTotal = r.rowType === 'subtotal' || r.rowType === 'region-total' || r.rowType === 'grand-total';
+    const hlYellow = isTotal ? 'hl-yellow' : '';
+    const hlGold = !isTotal ? 'hl-gold' : 'hl-yellow';
+
+    let stickyContent = esc(r.label);
+    if (r.rowType === 'brand' && Array.isArray(r.modelRows) && r.modelRows.length > 0) {
+      const isOpen = Boolean(ui.expandedBrands[r.brand || r.label]);
+      stickyContent = `<button type="button" class="brand-toggle-btn" data-toggle-brand="${esc(r.brand || r.label)}"><span>${isOpen ? '▾' : '▸'}</span><span>${esc(r.label)}</span></button>`;
+    }
+
+    return `
+      <tr class="${cls}">
+        <td class="col-sticky">${stickyContent}</td>
+        <td>${fmtCell(r.prevBuyKhd)}</td>
+        <td>${fmtCell(r.prevSellXhd)}</td>
+        <td>${fmtCell(r.carryGdtd)}</td>
+        <td>${fmtCell(r.carryHdTon)}</td>
+        <td>${fmtCell(r.carryCungUng)}</td>
+        ${ed('tBuyKhqt', r.tBuyKhqt)}
+        ${ed('tBuyGdtd', r.tBuyGdtd)}
+        ${ed('tBuyKhd', r.tBuyKhd, hlYellow)}
+        ${ed('tSellKhqt', r.tSellKhqt)}
+        ${ed('tSellGdtd', r.tSellGdtd)}
+        ${ed('tSellKhd', r.tSellKhd)}
+        ${ed('tSellXhd', r.tSellXhd, hlYellow)}
+        <td>${fmtCell(r.curBuyKhqt)}</td>
+        <td>${fmtCell(r.curBuyGdtd)}</td>
+        <td class="${hlYellow}">${fmtCell(r.curBuyKhd)}</td>
+        <td>${fmtCell(r.curSellKhqt)}</td>
+        <td>${fmtCell(r.curSellGdtd)}</td>
+        <td>${fmtCell(r.curSellKhd)}</td>
+        <td class="${hlGold}">${fmtCell(r.curSellXhd)}</td>
+        <td>${fmtCell(r.tonKho)}</td>
+        ${ed('forecastBuy', r.forecastBuy)}
+        ${ed('forecastSell', r.forecastSell)}
+        <td>${fmtCell(r.internalMonth)}</td>
+        <td>${fmtCell(r.internalYear)}</td>
+      </tr>
+    `;
+  }
+
+  function renderBrandRows25WithExpand(brandRows, editable) {
+    let html = '';
+    brandRows.forEach((br) => {
+      html += render25ColRow(br, editable);
+      if (ui.expandedBrands[br.brand || br.label] && Array.isArray(br.modelRows)) {
+        br.modelRows.forEach((mr) => {
+          html += render25ColRow(mr, editable);
+        });
+      }
+    });
+    return html;
+  }
+
+  function shortUnitLabel(name) {
+    return String(name || '')
+      .replace(/^THACO\s+AUTO\s+/i, '')
+      .replace(/^SR\s+/i, '')
+      .trim();
+  }
+
+  function renderUnitComboChart(rows, curLabel, prevLabel) {
+    if (!rows || !rows.length) {
+      return '<div class="empty-state">Chưa có dữ liệu biểu đồ.</div>';
+    }
+    const n = rows.length;
+    const padL = 44;
+    const padR = 20;
+    const padT = 26;
+    const padB = 64;
+    const plotH = 210;
+    const slotW = Math.max(44, Math.min(72, Math.floor(960 / Math.max(1, n))));
+    const svgW = Math.max(680, padL + padR + n * slotW);
+    const svgH = padT + plotH + padB;
+
+    const rawMax = Math.max(1, ...rows.map((r) => Math.max(Number(r.curSellXhd || 0), Number(r.prevSellXhd || 0))));
+    const step = rawMax <= 10 ? 2 : rawMax <= 25 ? 5 : rawMax <= 50 ? 10 : rawMax <= 120 ? 20 : Math.ceil(rawMax / 5 / 10) * 10;
+    const yMax = Math.max(step, Math.ceil(rawMax / step) * step);
+    const yOf = (val) => padT + plotH - (Number(val || 0) / yMax) * plotH;
+
+    // Horizontal gridlines + Y ticks
+    const gridParts = [];
+    for (let v = 0; v <= yMax; v += step) {
+      const y = yOf(v).toFixed(1);
+      gridParts.push(
+        `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${v === 0 ? '0' : '3,3'}" />`,
+        `<text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}</text>`
+      );
+    }
+
+    const barW = Math.max(14, Math.min(28, Math.floor(slotW * 0.48)));
+    const barParts = [];
+    const linePts = [];
+    const dotParts = [];
+    const xLabels = [];
+
+    rows.forEach((r, idx) => {
+      const cx = padL + idx * slotW + slotW / 2;
+      const curVal = Number(r.curSellXhd || 0);
+      const prevVal = Number(r.prevSellXhd || 0);
+      const yCur = yOf(curVal);
+      const yPrev = yOf(prevVal);
+      const barH = Math.max(0, padT + plotH - yCur);
+      const shortLbl = shortUnitLabel(r.label);
+      const tip = `${r.label}&#10;${curLabel}: Mua ${r.curBuyKhd || 0} / Bán XHĐ ${curVal}&#10;${prevLabel}: Mua ${r.prevBuyKhd || 0} / Bán XHĐ ${prevVal}`;
+
+      barParts.push(`
+        <g>
+          <title>${esc(tip)}</title>
+          <rect x="${(cx - barW / 2).toFixed(1)}" y="${yCur.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="3" fill="#0057b8" fill-opacity="0.88" />
+          ${curVal > 0 ? `<text x="${cx.toFixed(1)}" y="${(yCur - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#002244">${curVal}</text>` : ''}
+        </g>
+      `);
+
+      linePts.push(`${cx.toFixed(1)},${yPrev.toFixed(1)}`);
+      const showPrevLbl = prevVal > 0 && Math.abs(yPrev - yCur) > 13;
+      dotParts.push(`
+        <g>
+          <title>${esc(tip)}</title>
+          <circle cx="${cx.toFixed(1)}" cy="${yPrev.toFixed(1)}" r="4.2" fill="#d71920" stroke="#ffffff" stroke-width="1.8" />
+          ${showPrevLbl ? `<text x="${cx.toFixed(1)}" y="${(yPrev - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">${prevVal}</text>` : ''}
+        </g>
+      `);
+
+      const labelY = padT + plotH + 14;
+      xLabels.push(
+        `<text x="${cx.toFixed(1)}" y="${labelY}" text-anchor="end" font-size="10.5" font-weight="600" fill="#334155" transform="rotate(-32 ${cx.toFixed(1)} ${labelY})">${esc(shortLbl)}</text>`
+      );
+    });
+
+    return `
+      <div style="overflow-x:auto;padding-bottom:4px">
+        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;min-width:${Math.min(svgW, 760)}px;height:auto;display:block" role="img" aria-label="Biểu đồ thực hiện dạng cột kết hợp đường">
+          ${gridParts.join('')}
+          ${barParts.join('')}
+          <polyline fill="none" stroke="#d71920" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${linePts.join(' ')}" />
+          ${dotParts.join('')}
+          ${xLabels.join('')}
+        </svg>
+      </div>
+    `;
+  }
+
+  // ---------- EXECUTIVE DASHBOARD (ADMIN & COMPANY) ----------
+  function renderDashboardView(state, isAdmin) {
+    const year = ui.reportDate.year;
+    const isDashAll = ui.dashboardMonth === 'ALL';
+    const month = isDashAll ? 12 : Number(ui.dashboardMonth);
+    const day = isDashAll ? 31 : ui.reportDate.day;
+    const prevM = month === 1 ? 12 : month - 1;
+    const refIso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    let brandRows, totalRow, northRows = [], totalNorth = null, southRows = [], totalSouth = null;
+    let showroomRows = [], totalShowrooms = null, activeCo = null;
+    let dashLeads = state.leads;
+
+    if (isAdmin) {
+      const grp = isDashAll
+        ? window.Analytics.computeDashboardAllMonths(state, year, true, null)
+        : window.Analytics.computeGroupReport(state, year, month, day);
+      brandRows = grp.brandRows;
+      totalRow = grp.totalBrands;
+      northRows = grp.northRows;
+      totalNorth = grp.totalNorth;
+      southRows = grp.southRows;
+      totalSouth = grp.totalSouth;
+    } else {
+      activeCo = getActiveCompany(state);
+      dashLeads = state.leads.filter((l) => l.companyId === activeCo.id);
+      const coRpt = isDashAll
+        ? window.Analytics.computeDashboardAllMonths(state, year, false, activeCo.id)
+        : window.Analytics.computeCompanyReport(state, activeCo.id, year, month, day);
+      brandRows = coRpt.brandRows;
+      totalRow = coRpt.totalRow;
+      showroomRows = coRpt.showroomRows || [];
+      totalShowrooms = coRpt.totalShowrooms || null;
+    }
+
+    const gpBrand = window.Analytics.computeGrossProfitByBrand(state.leads, dashLeads, state.masterData.brands);
+    const invData = window.Analytics.computeInventoryCars(state.leads, dashLeads, refIso);
+
+    const buyPct = totalRow.tBuyKhd > 0 ? Math.round((totalRow.curBuyKhd / totalRow.tBuyKhd) * 100) : 0;
+    const sellPct = totalRow.tSellXhd > 0 ? Math.round((totalRow.curSellXhd / totalRow.tSellXhd) * 100) : 0;
+    const maxBrandVal = Math.max(1, ...brandRows.map((b) => Math.max(b.tSellXhd, b.curSellXhd, b.prevSellXhd, 1)));
+
+    const buyPctCapped = Math.min(100, Math.max(0, buyPct));
+    const sellPctCapped = Math.min(100, Math.max(0, sellPct));
+    const marginCapped = Math.min(100, Math.max(0, Math.round(gpBrand.summary.avgMargin * 4)));
+
+    const prevLabelShort = isDashAll ? `Năm ${year - 1}` : `T${prevM}`;
+    const curLabelShort = isDashAll ? `Năm ${year}` : `T${month}`;
+
+    const brandBarsHtml = brandRows.map((b) => {
+      const pPrev = Math.round((b.prevSellXhd / maxBrandVal) * 100);
+      const pCur = Math.round((b.curSellXhd / maxBrandVal) * 100);
+      const pTgt = Math.round((b.tSellXhd / maxBrandVal) * 100);
+      return `
+        <div class="hbar-row">
+          <div class="hbar-head">
+            <strong>${esc(b.label)}</strong>
+            <span class="muted">${prevLabelShort}: ${fmtNum(b.prevSellXhd)} · ${curLabelShort}: <strong style="color:var(--text)">${fmtNum(b.curSellXhd)}</strong> / ${fmtNum(b.tSellXhd)} CT</span>
+          </div>
+          <div class="hbar-bars">
+            <div class="hbar-track"><div class="hbar-fill" style="width:${pPrev}%;background:#94a3b8" title="${prevLabelShort}: ${b.prevSellXhd}"></div></div>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${pCur}%;background:#0f8a5f" title="${curLabelShort}: ${b.curSellXhd}"></div></div>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${pTgt}%;background:#f59e0b" title="Chỉ tiêu: ${b.tSellXhd}"></div></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">${isDashAll ? `Mua vào cả năm ${year} (KHĐ)` : `Mua vào đến ${day}/${month} (KHĐ)`}</div>
+            <span class="kpi-pill amber">${buyPct}% CT</span>
+          </div>
+          <div class="kpi-value accent-amber">${fmtNum(totalRow.curBuyKhd)} <small>/ ${fmtNum(totalRow.tBuyKhd)} CT</small></div>
+          <div class="kpi-prog-track"><div class="kpi-prog-fill" style="width:${buyPctCapped}%;background:#d97706"></div></div>
+          <div class="kpi-meta">KHQT: <strong>${totalRow.curBuyKhqt}</strong> · GDTD: <strong>${totalRow.curBuyGdtd}</strong></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">${isDashAll ? `Bán ra cả năm ${year} (XHĐ)` : `Bán ra đến ${day}/${month} (XHĐ)`}</div>
+            <span class="kpi-pill green">${sellPct}% CT</span>
+          </div>
+          <div class="kpi-value accent-green">${fmtNum(totalRow.curSellXhd)} <small>/ ${fmtNum(totalRow.tSellXhd)} CT</small></div>
+          <div class="kpi-prog-track"><div class="kpi-prog-fill" style="width:${sellPctCapped}%;background:#0f8a5f"></div></div>
+          <div class="kpi-meta">KHĐ: <strong>${totalRow.curSellKhd}</strong> · GDTD: <strong>${totalRow.curSellGdtd}</strong></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">Lợi nhuận gộp (Tổng từ 2026)</div>
+            <span class="kpi-pill green">Biên ${gpBrand.summary.avgMargin.toFixed(1)}%</span>
+          </div>
+          <div class="kpi-value accent-green">${fmtMoney(gpBrand.summary.totalGrossProfit)}</div>
+          <div class="kpi-prog-track"><div class="kpi-prog-fill" style="width:${marginCapped}%;background:#0f8a5f"></div></div>
+          <div class="kpi-meta">Doanh thu XHĐ: <strong>${fmtMoney(gpBrand.summary.totalRevenue)}</strong></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">${isDashAll ? `Thực hiện Năm ${year - 1} (Mua / Bán)` : `Thực hiện Tháng ${prevM} (Mua / Bán)`}</div>
+            <span class="kpi-pill slate">${isDashAll ? 'Năm trước' : 'Tháng trước'}</span>
+          </div>
+          <div class="kpi-value">${fmtNum(totalRow.prevBuyKhd)} <small>/ ${fmtNum(totalRow.prevSellXhd)} xe</small></div>
+          <div class="kpi-meta">Mua KHĐ: <strong>${totalRow.prevBuyKhd}</strong> · Bán XHĐ: <strong>${totalRow.prevSellXhd}</strong></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">Xe tồn kho hiện tại (từ 2026)</div>
+            <span class="kpi-pill blue">${isAdmin ? 'Toàn quốc' : 'Đơn vị'}</span>
+          </div>
+          <div class="kpi-value accent-blue">${fmtNum(invData.count)} <small>xe</small></div>
+          <div class="kpi-meta">Vốn tồn kho: <strong>${fmtMoney(invData.totalCapital)}</strong></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">${isDashAll ? `Xe QSD Nội bộ (Năm ${year})` : `Xe QSD Nội bộ (T${month} / Năm)`}</div>
+            <span class="kpi-pill slate">Chỉ tiêu phụ</span>
+          </div>
+          <div class="kpi-value" style="color:var(--green-600)">${fmtNum(totalRow.internalMonth)} <small>/ ${fmtNum(totalRow.internalYear)} xe</small></div>
+          <div class="kpi-meta">Lũy kế XHĐ xe nội bộ năm ${year}</div>
+        </div>
+      </section>
+
+      <section class="grid-dash-split">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Lợi nhuận gộp — Tổng &amp; theo Thương hiệu</h2>
+            <span class="badge badge-green">${fmtNum(gpBrand.summary.soldCount)} xe XHĐ · ${fmtMoney(gpBrand.summary.totalGrossProfit)}</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Thương hiệu</th>
+                  <th class="num">Xe</th>
+                  <th class="num">Doanh thu</th>
+                  <th class="num">Giá vốn</th>
+                  <th class="num">LN gộp</th>
+                  <th class="num">Biên</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${gpBrand.byBrand.map((b) => `
+                  <tr>
+                    <td><strong>${esc(b.brand)}</strong></td>
+                    <td class="num">${fmtNum(b.soldCount)}</td>
+                    <td class="num">${fmtMoney(b.revenue)}</td>
+                    <td class="num">${fmtMoney(b.cost)}</td>
+                    <td class="num"><strong style="color:${b.grossProfit >= 0 ? 'var(--green-600)' : 'var(--red-600)'}">${fmtMoney(b.grossProfit)}</strong></td>
+                    <td class="num">${b.revenue > 0 ? b.marginPct.toFixed(1) + '%' : '—'}</td>
+                  </tr>
+                `).join('')}
+                <tr class="grand-total">
+                  <td>TỔNG CỘNG</td>
+                  <td class="num">${fmtNum(gpBrand.summary.soldCount)}</td>
+                  <td class="num">${fmtMoney(gpBrand.summary.totalRevenue)}</td>
+                  <td class="num">${fmtMoney(gpBrand.summary.totalCostOfGoods + gpBrand.summary.totalRefurbish)}</td>
+                  <td class="num">${fmtMoney(gpBrand.summary.totalGrossProfit)}</td>
+                  <td class="num">${gpBrand.summary.avgMargin.toFixed(1)}%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Bán ra XHĐ: ${prevLabelShort} vs ${curLabelShort} vs Chỉ tiêu</h2>
+            <div class="legend-row" style="margin:0">
+              <span><i class="legend-dot" style="background:#94a3b8"></i>${prevLabelShort}</span>
+              <span><i class="legend-dot" style="background:#0f8a5f"></i>${curLabelShort}</span>
+              <span><i class="legend-dot" style="background:#f59e0b"></i>CT</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="hbar-list">${brandBarsHtml}</div>
+          </div>
+        </div>
+      </section>
+
+      ${(() => {
+        const unitRows = isAdmin ? [...northRows, ...southRows] : showroomRows;
+        const unitChartTitle = isAdmin
+          ? `Biểu đồ Thực hiện theo 21 Công ty Tỉnh thành (${curLabelShort} vs ${prevLabelShort})`
+          : `Biểu đồ Thực hiện theo Showroom — ${activeCo ? activeCo.name : ''} (${curLabelShort} vs ${prevLabelShort})`;
+        const unitTableTitle = isAdmin
+          ? 'Bảng tổng hợp 21 Công ty Tỉnh thành (Phía Bắc & Phía Nam)'
+          : `Bảng tổng hợp theo từng Showroom (${showroomRows.length} Showroom)`;
+        const unitColLabel = isAdmin ? 'Công ty' : 'Showroom';
+        const rowHtml = (c) => `
+          <tr>
+            <td><strong>${esc(c.label)}</strong></td>
+            <td class="num">${c.prevBuyKhd} / ${c.prevSellXhd}</td>
+            <td class="num"><strong>${c.curBuyKhd} / ${c.curSellXhd}</strong></td>
+            <td class="num">${c.tonKho}</td>
+            <td class="num">${c.internalYear}</td>
+          </tr>
+        `;
+        const subRowHtml = (r, isGrand) => `
+          <tr class="${isGrand ? 'grand-total' : ''}" style="${isGrand ? '' : 'background:#eef3f8;font-weight:700'}">
+            <td><strong>${esc(r.label)}</strong></td>
+            <td class="num"><strong>${r.prevBuyKhd} / ${r.prevSellXhd}</strong></td>
+            <td class="num"><strong>${r.curBuyKhd} / ${r.curSellXhd}</strong></td>
+            <td class="num"><strong>${r.tonKho}</strong></td>
+            <td class="num"><strong>${r.internalYear}</strong></td>
+          </tr>
+        `;
+        const grandAll = isAdmin ? {
+          label: 'TỔNG TOÀN QUỐC (21 CÔNG TY)',
+          prevBuyKhd: Number(totalNorth?.prevBuyKhd || 0) + Number(totalSouth?.prevBuyKhd || 0),
+          prevSellXhd: Number(totalNorth?.prevSellXhd || 0) + Number(totalSouth?.prevSellXhd || 0),
+          curBuyKhd: Number(totalNorth?.curBuyKhd || 0) + Number(totalSouth?.curBuyKhd || 0),
+          curSellXhd: Number(totalNorth?.curSellXhd || 0) + Number(totalSouth?.curSellXhd || 0),
+          tonKho: Number(totalNorth?.tonKho || 0) + Number(totalSouth?.tonKho || 0),
+          internalYear: Number(totalNorth?.internalYear || 0) + Number(totalSouth?.internalYear || 0)
+        } : totalShowrooms;
+
+        return `
+          <div class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">${esc(unitChartTitle)}</h2>
+              <div class="legend-row" style="margin:0">
+                <span><i class="legend-dot" style="background:#0057b8;border-radius:2px"></i>Thực hiện ${curLabelShort} (Cột - Bán XHĐ)</span>
+                <span><i class="legend-dot" style="background:#d71920"></i>Thực hiện ${prevLabelShort} (Đường - Bán XHĐ)</span>
+              </div>
+            </div>
+            <div class="panel-body">
+              ${renderUnitComboChart(unitRows, curLabelShort, prevLabelShort)}
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">${esc(unitTableTitle)}</h2>
+              ${grandAll ? `<span class="badge badge-blue">TH ${prevLabelShort}: ${grandAll.prevBuyKhd}/${grandAll.prevSellXhd} · ${curLabelShort}: ${grandAll.curBuyKhd}/${grandAll.curSellXhd}</span>` : ''}
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>${unitColLabel}</th>
+                    <th class="num">TH ${prevLabelShort} (M/B)</th>
+                    <th class="num">${curLabelShort} (M/B)</th>
+                    <th class="num">Tồn kho</th>
+                    <th class="num">NB Năm</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${isAdmin ? `
+                    <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA BẮC (10 CÔNG TY)</td></tr>
+                    ${northRows.map(rowHtml).join('')}
+                    ${totalNorth ? subRowHtml(totalNorth, false) : ''}
+                    <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA NAM (11 CÔNG TY)</td></tr>
+                    ${southRows.map(rowHtml).join('')}
+                    ${totalSouth ? subRowHtml(totalSouth, false) : ''}
+                    ${grandAll ? subRowHtml(grandAll, true) : ''}
+                  ` : `
+                    ${showroomRows.length ? showroomRows.map(rowHtml).join('') : '<tr><td colspan="5" class="empty-state">Chưa có dữ liệu Showroom.</td></tr>'}
+                    ${totalShowrooms ? subRowHtml(totalShowrooms, true) : ''}
+                  `}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      })()}
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Danh sách Xe tồn kho chi tiết (${invData.count} xe · Vốn tồn: ${fmtMoney(invData.totalCapital)})</h2>
+            <p class="muted">Các xe đã mua vào từ năm 2026 trở đi (chưa XHĐ bán ra) · Thời gian tồn tính đến ngày ${day}/${month}/${year}</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                ${isAdmin ? '<th>Đơn vị</th>' : ''}
+                <th>Thương hiệu</th>
+                <th>Dòng xe</th>
+                <th>Phiên bản</th>
+                <th>Năm SX</th>
+                <th>Số khung (VIN)</th>
+                <th>Thời điểm mua vào</th>
+                <th class="num">Giá mua vào</th>
+                <th class="num">Thời gian tồn</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${invData.cars.length ? invData.cars.map((c) => {
+                const ageBadge = c.daysInStock >= 60
+                  ? `<span class="badge badge-red">${c.daysInStock} ngày</span>`
+                  : c.daysInStock >= 30
+                    ? `<span class="badge badge-amber">${c.daysInStock} ngày</span>`
+                    : `<span class="badge badge-green">${c.daysInStock} ngày</span>`;
+                return `
+                  <tr>
+                    ${isAdmin ? `<td><strong>${esc(c.companyName)}</strong><br><span class="muted">${esc(c.showroom)}</span></td>` : ''}
+                    <td><strong>${esc(c.brand)}</strong></td>
+                    <td><strong>${esc(c.model)}</strong></td>
+                    <td>${esc(c.version)}</td>
+                    <td>${esc(c.year)}</td>
+                    <td style="font-family:Consolas,monospace;font-size:12px">${esc(c.vin)}</td>
+                    <td style="white-space:nowrap">${esc(c.buyDate)}</td>
+                    <td class="num"><strong>${fmtMoney(c.buyPrice)}</strong></td>
+                    <td class="num">${ageBadge}</td>
+                  </tr>
+                `;
+              }).join('') : `<tr><td colspan="${isAdmin ? 9 : 8}" class="empty-state">Hiện không có xe tồn kho.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function funnelRow(label, count, maxVal, color) {
+    const pct = Math.max(count > 0 ? 5 : 0, Math.round((count / Math.max(1, maxVal)) * 100));
+    return `
+      <div class="funnel-row">
+        <span>${esc(label)}</span>
+        <div class="funnel-track"><div class="funnel-fill" style="width:${pct}%;background:${color}"></div></div>
+        <strong class="num">${fmtNum(count)}</strong>
+      </div>
+    `;
+  }
+
+  function renderBrandComparisonSvg(brandRows, maxVal) {
+    const w = 560, h = 210, padL = 34, padB = 28, padT = 16, padR = 14;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const grpW = plotW / Math.max(1, brandRows.length);
+    const barW = Math.min(18, grpW * 0.22);
+
+    let grid = '';
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + (plotH * i) / 4;
+      const v = Math.round(maxVal * (1 - i / 4));
+      grid += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3" />`;
+      grid += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${v}</text>`;
+    }
+
+    let bars = '';
+    brandRows.forEach((b, idx) => {
+      const cx = padL + idx * grpW + grpW / 2;
+      const h1 = (b.prevSellXhd / maxVal) * plotH;
+      const h2 = (b.curSellXhd / maxVal) * plotH;
+      const h3 = (b.tSellXhd / maxVal) * plotH;
+      bars += `<rect x="${cx - barW * 1.6}" y="${padT + plotH - h1}" width="${barW}" height="${h1}" rx="3" fill="#94a3b8"></rect>`;
+      bars += `<rect x="${cx - barW * 0.5}" y="${padT + plotH - h2}" width="${barW}" height="${h2}" rx="3" fill="#0f8a5f"></rect>`;
+      bars += `<rect x="${cx + barW * 0.6}" y="${padT + plotH - h3}" width="${barW}" height="${h3}" rx="3" fill="#f59e0b"></rect>`;
+      bars += `<text x="${cx}" y="${h - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">${esc(b.label)}</text>`;
+    });
+
+    return `<svg class="chart-svg" viewBox="0 0 ${w} ${h}">${grid}${bars}</svg>`;
+  }
+
+  // ---------- 12-MONTH PLAN & ACTUAL TABLES RENDERER ----------
+  function renderAnnualTable(titleBanner, bannerClass, data, isGroup, isEditablePlan, tableYear) {
+    const yr = tableYear || ui.reportDate.year;
+    const periods = [
+      { label: 'THÁNG 1', q: false, idx: 0 }, { label: 'THÁNG 2', q: false, idx: 1 }, { label: 'THÁNG 3', q: false, idx: 2 },
+      { label: 'QUÝ I', q: true, months: [0, 1, 2] },
+      { label: 'THÁNG 4', q: false, idx: 3 }, { label: 'THÁNG 5', q: false, idx: 4 }, { label: 'THÁNG 6', q: false, idx: 5 },
+      { label: 'QUÝ II', q: true, months: [3, 4, 5] },
+      { label: 'THÁNG 7', q: false, idx: 6 }, { label: 'THÁNG 8', q: false, idx: 7 }, { label: 'THÁNG 9', q: false, idx: 8 },
+      { label: 'QUÝ III', q: true, months: [6, 7, 8] },
+      { label: 'THÁNG 10', q: false, idx: 9 }, { label: 'THÁNG 11', q: false, idx: 10 }, { label: 'THÁNG 12', q: false, idx: 11 },
+      { label: 'QUÝ IV', q: true, months: [9, 10, 11] },
+      { label: `CẢ NĂM ${yr}`, q: true, isYear: true, months: [0,1,2,3,4,5,6,7,8,9,10,11] }
+    ];
+
+    const headerTop = periods.map((p) => `<th colspan="2" class="${p.q ? 'annual-th-quarter' : 'annual-th-month'}">${p.label}</th>`).join('');
+    const headerSub = periods.map(() => `<th class="annual-th-sub">Mua<br>KHĐ</th><th class="annual-th-sub">Bán<br>XHĐ</th>`).join('');
+
+    function renderAnnualRow(r) {
+      const cls = r.rowType === 'grand-total'
+        ? 'row-grand-total'
+        : (r.rowType === 'subtotal' || r.rowType === 'region-total')
+          ? 'row-subtotal'
+          : r.rowType === 'company'
+            ? 'row-company'
+            : r.rowType === 'model' ? 'row-model' : 'row-brand';
+
+      const canEdit = isEditablePlan && r.scopeKey && (r.rowType === 'brand' || r.rowType === 'model' || r.rowType === 'company');
+      const cells = periods.map((p) => {
+        if (p.q) {
+          const sumB = p.months.reduce((s, m) => s + Number(r.buy[m] || 0), 0);
+          const sumS = p.months.reduce((s, m) => s + Number(r.sell[m] || 0), 0);
+          const cCls = p.isYear ? 'annual-y-cell' : 'annual-q-cell';
+          return `<td class="${cCls}">${fmtCell(sumB)}</td><td class="${cCls}">${fmtCell(sumS)}</td>`;
+        }
+        const bVal = r.buy[p.idx];
+        const sVal = r.sell[p.idx];
+        if (canEdit) {
+          return `
+            <td class="editable-cell" data-plan-year="${yr}" data-plan-key="${esc(r.scopeKey)}" data-plan-kind="buy" data-plan-month="${p.idx}" title="Nhấp để nhập Kế hoạch Mua T${p.idx + 1}/${yr}">${fmtCell(bVal)}</td>
+            <td class="editable-cell" data-plan-year="${yr}" data-plan-key="${esc(r.scopeKey)}" data-plan-kind="sell" data-plan-month="${p.idx}" title="Nhấp để nhập Kế hoạch Bán T${p.idx + 1}/${yr}">${fmtCell(sVal)}</td>
+          `;
+        }
+        return `<td>${fmtCell(bVal)}</td><td>${fmtCell(sVal)}</td>`;
+      }).join('');
+
+      let stickyContent = esc(r.label);
+      if (r.rowType === 'brand' && Array.isArray(r.modelRows) && r.modelRows.length > 0) {
+        const isOpen = Boolean(ui.expandedBrands[r.brand || r.label]);
+        stickyContent = `<button type="button" class="brand-toggle-btn" data-toggle-brand="${esc(r.brand || r.label)}"><span>${isOpen ? '▾' : '▸'}</span><span>${esc(r.label)}</span></button>`;
+      }
+
+      return `<tr class="${cls}"><td class="col-sticky">${stickyContent}</td>${cells}</tr>`;
+    }
+
+    function renderBrandBlock(brandRows) {
+      let html = '';
+      brandRows.forEach((br) => {
+        html += renderAnnualRow(br);
+        if (ui.expandedBrands[br.brand || br.label] && Array.isArray(br.modelRows)) {
+          br.modelRows.forEach((mr) => { html += renderAnnualRow(mr); });
+        }
+      });
+      return html;
+    }
+
+    if (!isGroup) {
+      const hasShowrooms = Array.isArray(data.showroomRows) && data.showroomRows.length > 0;
+      return `
+        <div class="section-heading">
+          <span>I. THỐNG KÊ THEO THƯƠNG HIỆU &amp; DÒNG XE</span>
+        </div>
+        <div class="exec-table-wrap" style="margin-bottom:${hasShowrooms ? '18px' : '0'}">
+          <table class="exec-table">
+            <thead>
+              <tr><th colspan="35" class="${bannerClass}">${esc(titleBanner)} — THEO THƯƠNG HIỆU</th></tr>
+              <tr><th rowspan="2" class="col-sticky">THƯƠNG HIỆU / DÒNG XE</th>${headerTop}</tr>
+              <tr>${headerSub}</tr>
+            </thead>
+            <tbody>${renderBrandBlock(data.brandRows)}${renderAnnualRow(data.totalBrands)}</tbody>
+          </table>
+        </div>
+        ${hasShowrooms ? `
+          <div class="section-heading">
+            <span>II. THỐNG KÊ THEO TỪNG SHOWROOM (${data.showroomRows.length} SHOWROOM)</span>
+          </div>
+          <div class="exec-table-wrap">
+            <table class="exec-table">
+              <thead>
+                <tr><th colspan="35" class="${bannerClass}">${esc(titleBanner)} — THEO SHOWROOM</th></tr>
+                <tr><th rowspan="2" class="col-sticky">SHOWROOM</th>${headerTop}</tr>
+                <tr>${headerSub}</tr>
+              </thead>
+              <tbody>
+                ${data.showroomRows.map(renderAnnualRow).join('')}
+                ${renderAnnualRow(data.totalShowrooms)}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    return `
+      <div class="section-heading">
+        <span>THỐNG KÊ THEO THƯƠNG HIỆU / DÒNG XE &amp; 21 CÔNG TY TỈNH THÀNH</span>
+      </div>
+      <div class="exec-table-wrap">
+        <table class="exec-table">
+          <thead>
+            <tr><th colspan="35" class="${bannerClass}">${esc(titleBanner)}</th></tr>
+            <tr><th rowspan="2" class="col-sticky">THƯƠNG HIỆU / DÒNG XE &amp; CÔNG TY</th>${headerTop}</tr>
+            <tr>${headerSub}</tr>
+          </thead>
+          <tbody>
+            ${renderBrandBlock(data.brandRows)}
+            ${renderAnnualRow(data.totalBrands)}
+            ${data.northRows.map(renderAnnualRow).join('')}
+            ${renderAnnualRow(data.totalNorth)}
+            ${data.southRows.map(renderAnnualRow).join('')}
+            ${renderAnnualRow(data.totalSouth)}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderReportSubTabs() {
+    if (ui.reportSubTab === 'actual2024') ui.reportSubTab = 'realtime';
+    return `
+      <div class="tabs">
+        <button class="tab-btn ${ui.reportSubTab === 'realtime' ? 'active' : ''}" data-rpt-sub="realtime">1. Báo cáo Real-time (25 cột)</button>
+        <button class="tab-btn ${ui.reportSubTab === 'plan2027' ? 'active' : ''}" data-rpt-sub="plan2027">2. Kế hoạch 2027</button>
+        <button class="tab-btn ${ui.reportSubTab === 'actual2027' ? 'active' : ''}" data-rpt-sub="actual2027">3. Thực hiện 2027</button>
+        <button class="tab-btn ${ui.reportSubTab === 'plan' ? 'active' : ''}" data-rpt-sub="plan">4. Kế hoạch 2026</button>
+        <button class="tab-btn ${ui.reportSubTab === 'actual' ? 'active' : ''}" data-rpt-sub="actual">5. Thực hiện 2026</button>
+        <button class="tab-btn ${ui.reportSubTab === 'actual2025' ? 'active' : ''}" data-rpt-sub="actual2025">6. Thực hiện 2025</button>
+      </div>
+    `;
+  }
+
+  function renderExpandAllBtn() {
+    const anyOpen = Object.values(ui.expandedBrands).some(Boolean);
+    return `<button class="btn btn-sm btn-secondary" id="btn-toggle-all-brands">${anyOpen ? '▴ Thu gọn theo Thương hiệu' : '▾ Mở rộng tất cả Dòng xe'}</button>`;
+  }
+
+  // ---------- 25-COLUMN REPORT VIEWS ----------
+  function renderAdminReportView(state, user) {
+    const isGlobalAdmin = !user || user.role === 'ADMIN';
+    const { year, month, day } = ui.reportDate;
+    let contentHtml = '';
+
+    if (ui.reportSubTab === 'realtime') {
+      const grp = window.Analytics.computeGroupReport(state, year, month, day);
+      contentHtml = `
+        <div class="section-heading">
+          <span>THỐNG KÊ THEO THƯƠNG HIỆU / DÒNG XE &amp; 21 CÔNG TY TỈNH THÀNH (Bấm ▸ để mở rộng dòng xe)</span>
+        </div>
+        <div class="exec-table-wrap">
+          <table class="exec-table">
+            ${render25ColHeader('THƯƠNG HIỆU / DÒNG XE & CÔNG TY')}
+            <tbody>
+              ${renderBrandRows25WithExpand(grp.brandRows, isGlobalAdmin)}
+              ${render25ColRow(grp.totalBrands, false)}
+              ${grp.northRows.map((r) => render25ColRow(r, isGlobalAdmin)).join('')}
+              ${render25ColRow(grp.totalNorth, false)}
+              ${grp.southRows.map((r) => render25ColRow(r, isGlobalAdmin)).join('')}
+              ${render25ColRow(grp.totalSouth, false)}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (ui.reportSubTab === 'plan2027' || ui.reportSubTab === 'plan') {
+      const planYear = ui.reportSubTab === 'plan2027' ? 2027 : 2026;
+      const ann = window.Analytics.computeAnnualTables(state, planYear, null);
+      const defaultUrl = planYear === 2026
+        ? 'https://docs.google.com/spreadsheets/d/1IjQTNgEOMbpwbz070WH1NQ78DcOoRLlgNw_hW1FSyNs/edit'
+        : '';
+      const defaultTab = planYear === 2026 ? 'TOÀN QUỐC' : '';
+      const defaultRange = 'BW1:DE250';
+      contentHtml = `
+        ${isGlobalAdmin ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:10px 12px;background:#f0f6fd;border:1px solid #bfdbfe;border-radius:8px">
+            <strong style="font-size:12.5px;color:#002244">↓ Kéo Kế hoạch ${planYear} từ Google Sheet:</strong>
+            <input type="url" id="plan-pull-url" value="${esc(defaultUrl)}" placeholder="Dán link Google Sheet chứa bảng KẾ HOẠCH ${planYear}..." style="flex:1;min-width:220px;padding:6px 9px;font-size:12.5px" />
+            <input type="text" id="plan-pull-tab" value="${esc(defaultTab)}" placeholder="Tên tab (VD: TOÀN QUỐC)" style="width:130px;padding:6px 9px;font-size:12.5px" />
+            <input type="text" id="plan-pull-range" value="${esc(defaultRange)}" placeholder="Vùng ô (VD: BW1:DE250)" style="width:110px;padding:6px 9px;font-size:12.5px" />
+            <button type="button" class="btn btn-sm btn-primary" id="btn-pull-plan-year" data-plan-pull-year="${planYear}">↓ Kéo Kế hoạch ${planYear} về App</button>
+          </div>
+        ` : ''}
+        ${renderAnnualTable(`KẾ HOẠCH ${planYear} — TOÀN TẬP ĐOÀN`, 'annual-banner-plan', ann.plan, true, isGlobalAdmin, planYear)}
+      `;
+    } else {
+      const targetY = ui.reportSubTab === 'actual2027'
+        ? 2027
+        : (ui.reportSubTab === 'actual2025' ? 2025 : 2026);
+      const ann = window.Analytics.computeAnnualTables(state, targetY, null);
+      contentHtml = `
+        <div style="margin-bottom:10px;font-size:12.5px;color:#003a70;font-weight:600">
+          ✓ Quy tắc quét tự động năm ${targetY}: Mua vào (BOOKING + Ngày ký HĐ mua) · Bán ra (Xe mua ngoài + có Ngày XHĐ).
+        </div>
+        ${renderAnnualTable(`THỰC HIỆN ${targetY} — TOÀN TẬP ĐOÀN (XE MUA NGOÀI & ĐÃ XHĐ)`, 'annual-banner-actual', ann.actual, true, false, targetY)}
+      `;
+    }
+
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">BÁO CÁO TỔNG HỢP XE DU LỊCH ĐÃ QUA SỬ DỤNG — KHỐI BÁN LẺ</h2>
+            <p class="muted">Gồm Real-time 25 cột (${year}), Kế hoạch &amp; Thực hiện 2027, Kế hoạch &amp; Thực hiện 2026 và Thực hiện 2025</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${renderExpandAllBtn()}
+            <button class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / PDF</button>
+            ${isGlobalAdmin ? '<button class="btn btn-sm btn-primary" id="btn-export-report-sheet">📤 Xuất TẤT CẢ Báo cáo sang tab BAO_CAO_TAP_DOAN (Ghi đè)</button>' : ''}
+          </div>
+        </div>
+        ${renderReportSubTabs()}
+        <div class="panel-body">${contentHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderCompanyReportView(state, co) {
+    const { year, month, day } = ui.reportDate;
+    let contentHtml = '';
+
+    if (ui.reportSubTab === 'realtime') {
+      const rpt = window.Analytics.computeCompanyReport(state, co.id, year, month, day);
+      const hasShowrooms = Array.isArray(rpt.showroomRows) && rpt.showroomRows.length > 0;
+      contentHtml = `
+        <div class="section-heading">
+          <span>I. THỐNG KÊ THEO THƯƠNG HIỆU &amp; DÒNG XE (Bấm ▸ để mở rộng dòng xe)</span>
+        </div>
+        <div class="exec-table-wrap" style="margin-bottom:${hasShowrooms ? '18px' : '0'}">
+          <table class="exec-table">
+            ${render25ColHeader('THƯƠNG HIỆU / DÒNG XE')}
+            <tbody>
+              ${renderBrandRows25WithExpand(rpt.brandRows, true)}
+              ${render25ColRow(rpt.totalRow, false)}
+            </tbody>
+          </table>
+        </div>
+        ${hasShowrooms ? `
+          <div class="section-heading">
+            <span>II. THỐNG KÊ THỰC HIỆN THEO TỪNG SHOWROOM THUỘC ${esc(co.name)} (${rpt.showroomRows.length} SHOWROOM)</span>
+          </div>
+          <div class="exec-table-wrap">
+            <table class="exec-table">
+              ${render25ColHeader('SHOWROOM')}
+              <tbody>
+                ${rpt.showroomRows.map((r) => render25ColRow(r, true)).join('')}
+                ${render25ColRow(rpt.totalShowrooms, false)}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      `;
+    } else if (ui.reportSubTab === 'plan2027' || ui.reportSubTab === 'plan') {
+      const planYear = ui.reportSubTab === 'plan2027' ? 2027 : 2026;
+      const ann = window.Analytics.computeAnnualTables(state, planYear, co.id);
+      const defaultUrl = planYear === 2026
+        ? 'https://docs.google.com/spreadsheets/d/1IjQTNgEOMbpwbz070WH1NQ78DcOoRLlgNw_hW1FSyNs/edit'
+        : '';
+      const defaultTab = planYear === 2026 ? co.name : '';
+      contentHtml = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:10px 12px;background:#f0f6fd;border:1px solid #bfdbfe;border-radius:8px">
+          <strong style="font-size:12.5px;color:#002244">↓ Kéo Kế hoạch ${planYear} (${esc(co.name)}):</strong>
+          <input type="url" id="co-plan-pull-url" value="${esc(defaultUrl)}" placeholder="Dán link Google Sheet chứa Kế hoạch ${planYear}..." style="flex:1;min-width:210px;padding:6px 9px;font-size:12.5px" />
+          <input type="text" id="co-plan-pull-tab" value="${esc(defaultTab)}" placeholder="Tên tab (VD: ${esc(co.name)})" style="width:165px;padding:6px 9px;font-size:12.5px" />
+          <input type="text" id="co-plan-pull-range" value="BW1:DE120" placeholder="Vùng ô (VD: BW1:DE120)" style="width:105px;padding:6px 9px;font-size:12.5px" />
+          <button type="button" class="btn btn-sm btn-primary" id="btn-pull-company-plan" data-co-plan-id="${esc(co.id)}" data-co-plan-year="${planYear}">↓ Kéo Kế hoạch ${planYear}</button>
+        </div>
+        ${renderAnnualTable(`KẾ HOẠCH ${planYear} — ${co.name} (Nhấp vào ô tháng để nhập)`, 'annual-banner-plan', ann.plan, false, true, planYear)}
+      `;
+    } else {
+      const targetY = ui.reportSubTab === 'actual2027'
+        ? 2027
+        : (ui.reportSubTab === 'actual2025' ? 2025 : 2026);
+      const ann = window.Analytics.computeAnnualTables(state, targetY, co.id);
+      contentHtml = `
+        <div style="margin-bottom:10px;font-size:12.5px;color:#003a70;font-weight:600">
+          ✓ Tự động quét dữ liệu năm ${targetY} của ${esc(co.name)}: Mua vào (BOOKING + Ngày ký HĐ) · Bán ra (Xe mua ngoài + có Ngày XHĐ).
+        </div>
+        ${renderAnnualTable(`THỰC HIỆN ${targetY} — ${co.name} (XE MUA NGOÀI & ĐÃ XHĐ)`, 'annual-banner-actual', ann.actual, false, false, targetY)}
+      `;
+    }
+
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Báo cáo Đơn vị — ${esc(co.name)} (Năm ${year})</h2>
+            <p class="muted">Bấm ▸ bên cạnh Thương hiệu để mở rộng từng dòng xe, hoặc bấm nút Thu gọn để xem tổng theo Thương hiệu.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${renderExpandAllBtn()}
+            <button class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / Lưu PDF</button>
+          </div>
+        </div>
+        ${renderReportSubTabs()}
+        <div class="panel-body">${contentHtml}</div>
+      </div>
+    `;
+  }
+
+  // ---------- TARGETS (CHỈ TIÊU THEO SHOWROOM & DÒNG XE) VIEW ----------
+  function renderTargetsView(state, user) {
+    const isAdminGlobal = user.role === 'ADMIN' && !isAdminActingAsCompany(user);
+    const activeCo = isAdminGlobal
+      ? (state.companies.find((c) => c.id === ui.targetEditor.companyId) || state.companies[0])
+      : getActiveCompany(state);
+    if (!activeCo) return '<div class="panel"><div class="panel-body">Không tìm thấy công ty.</div></div>';
+
+    ui.targetEditor.companyId = activeCo.id;
+    const showrooms = Array.isArray(activeCo.showrooms) && activeCo.showrooms.length ? activeCo.showrooms : [activeCo.name];
+    if (!ui.targetEditor.showroom || !showrooms.includes(ui.targetEditor.showroom)) {
+      ui.targetEditor.showroom = showrooms[0];
+    }
+
+    const yr = Number(ui.targetEditor.year) || 2027;
+    const mo = Number(ui.targetEditor.month) || 1;
+    const mIdx = mo - 1;
+    const sr = ui.targetEditor.showroom;
+
+    const brandModels = {
+      KIA: ['Morning', 'Soluto', 'K3/Cerato', 'K5/Optima', 'Sonet', 'Seltos', 'CARENS', 'SPORTAGE', 'Sorento', 'Carnival', 'SEDONA', 'Xe Kia Khác'],
+      MAZDA: ['Mazda 2', 'Mazda 3', 'Mazda 6', 'CX-3', 'CX-30', 'CX-5', 'CX-8', 'Xe Mazda Khác'],
+      PEUGEOT: ['Peugeot 2008', 'Peugeot 3008', 'Peugeot 5008', 'Peugeot 408', 'TRAVELLER', 'Xe Peugeot khác'],
+      BMW: ['3 Series', '4 Series', '5 SERIES', '7 SERIES', 'X3', 'X4', 'X5', 'X6', 'X7', 'Xe khác'],
+      MINI: ['MINI']
+    };
+
+    const yearOpts = [2027, 2026, 2025].map((y) => `<option value="${y}" ${yr === y ? 'selected' : ''}>Năm ${y}</option>`).join('');
+    const monthOpts = Array.from({ length: 12 }, (_, i) =>
+      `<option value="${i + 1}" ${mo === i + 1 ? 'selected' : ''}>Tháng ${i + 1}</option>`
+    ).join('');
+    const srOpts = showrooms.map((s) => `<option value="${esc(s)}" ${sr === s ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    const coOpts = state.companies.map((c) =>
+      `<option value="${esc(c.id)}" ${activeCo.id === c.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`
+    ).join('');
+
+    let grandMonthBuy = 0;
+    let grandMonthSell = 0;
+    let grandYearBuy = 0;
+    let grandYearSell = 0;
+
+    let rowsHtml = '';
+    Object.entries(brandModels).forEach(([brand, models]) => {
+      let bMonthBuy = 0;
+      let bMonthSell = 0;
+      let bYearBuy = 0;
+      let bYearSell = 0;
+      let mRowsHtml = '';
+
+      models.forEach((model) => {
+        const sp = window.AppStore.getShowroomPlan(yr, activeCo.id, sr, brand, model);
+        const mb = Number(sp.buy?.[mIdx] || 0);
+        const ms = Number(sp.sell?.[mIdx] || 0);
+        const yb = (sp.buy || []).reduce((a, x) => a + Number(x || 0), 0);
+        const ys = (sp.sell || []).reduce((a, x) => a + Number(x || 0), 0);
+
+        bMonthBuy += mb; bMonthSell += ms;
+        bYearBuy += yb; bYearSell += ys;
+
+        mRowsHtml += `
+          <tr>
+            <td style="padding-left:24px">${esc(model)}</td>
+            <td class="num" style="width:140px">
+              <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="buy" value="${mb || ''}" placeholder="0" style="width:96px;text-align:right;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
+            </td>
+            <td class="num" style="width:140px">
+              <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="sell" value="${ms || ''}" placeholder="0" style="width:96px;text-align:right;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
+            </td>
+            <td class="num muted">${yb ? fmtNum(yb) : '—'}</td>
+            <td class="num muted">${ys ? fmtNum(ys) : '—'}</td>
+          </tr>
+        `;
+      });
+
+      grandMonthBuy += bMonthBuy;
+      grandMonthSell += bMonthSell;
+      grandYearBuy += bYearBuy;
+      grandYearSell += bYearSell;
+
+      rowsHtml += `
+        <tr style="background:#fff8e1;font-weight:700">
+          <td style="color:var(--navy-900)">▸ ${esc(brand)}</td>
+          <td class="num" style="color:var(--navy-900)">${fmtNum(bMonthBuy)}</td>
+          <td class="num" style="color:var(--green-600)">${fmtNum(bMonthSell)}</td>
+          <td class="num">${fmtNum(bYearBuy)}</td>
+          <td class="num">${fmtNum(bYearSell)}</td>
+        </tr>
+        ${mRowsHtml}
+      `;
+    });
+
+    const summary = window.AppStore.getCompanyShowroomsTargetSummary(yr, activeCo.id, mIdx);
+
+    let adminAllCompaniesHtml = '';
+    if (isAdminGlobal) {
+      const allCoRows = state.companies.map((c) => {
+        const s = window.AppStore.getCompanyShowroomsTargetSummary(yr, c.id, mIdx);
+        return `
+          <tr>
+            <td><strong>${esc(c.code)}. ${esc(c.name)}</strong></td>
+            <td>${esc(c.region)}</td>
+            <td class="num">${s.rows.length}</td>
+            <td class="num"><strong>${fmtNum(s.total.monthBuy)}</strong></td>
+            <td class="num"><strong>${fmtNum(s.total.monthSell)}</strong></td>
+            <td class="num">${fmtNum(s.total.yearBuy)}</td>
+            <td class="num">${fmtNum(s.total.yearSell)}</td>
+            <td>
+              <button type="button" class="btn btn-sm btn-secondary" data-pick-tgt-company="${esc(c.id)}">Chọn giao chỉ tiêu</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      adminAllCompaniesHtml = `
+        <div class="panel" style="margin-top:16px">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Tổng hợp tiến độ giao Chỉ tiêu 21 Công ty tỉnh thành — Năm ${yr}</h2>
+              <p class="muted">Dữ liệu chỉ tiêu từng Showroom sau khi lưu sẽ tự động cộng dồn lên Công ty và đổ thẳng vào tab Báo cáo Kế hoạch ${yr}</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Công ty tỉnh thành</th><th>Miền</th><th class="num">Số SR</th>
+                  <th class="num">Mua T${mo}</th><th class="num">Bán T${mo}</th>
+                  <th class="num">Tổng Mua ${yr}</th><th class="num">Tổng Bán ${yr}</th><th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>${allCoRows}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="panel targets-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">🎯 Giao Chỉ tiêu Mua - Bán theo Showroom (${esc(activeCo.name)})</h2>
+            <p class="muted">Bước 1: Chọn Năm, Showroom &amp; Tháng · Bước 2: Nhập số lượng xe theo từng Dòng xe · Bước 3: Bấm Lưu để tự động đổ về Báo cáo <strong>Kế hoạch ${yr}</strong></p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary" id="btn-reset-showroom-targets">Xóa</button>
+            <button type="button" class="btn btn-primary" id="btn-save-showroom-targets">💾 Lưu chỉ tiêu</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px">
+            <label style="display:flex;flex-direction:column;gap:4px">
+              <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Năm kế hoạch</span>
+              <select id="tgt-year" style="padding:7px 10px;font-size:13px;min-width:110px">${yearOpts}</select>
+            </label>
+            ${isAdminGlobal ? `
+              <label style="display:flex;flex-direction:column;gap:4px">
+                <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Công ty tỉnh thành</span>
+                <select id="tgt-company" style="padding:7px 10px;font-size:13px;min-width:220px">${coOpts}</select>
+              </label>
+            ` : ''}
+            <label style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:220px">
+              <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Showroom cần giao chỉ tiêu (${showrooms.length} SR)</span>
+              <select id="tgt-showroom" style="padding:7px 10px;font-size:13px">${srOpts}</select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px">
+              <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Tháng cần nhập</span>
+              <select id="tgt-month" style="padding:7px 10px;font-size:13px;min-width:120px">${monthOpts}</select>
+            </label>
+            <div style="margin-left:auto;text-align:right;font-size:12.5px">
+              <div class="muted">Tổng SR <strong>${esc(sr)}</strong> (T${mo}/${yr})</div>
+              <div style="font-size:15px;font-weight:800;color:var(--navy-900)">Mua: <span style="color:#d97706">${fmtNum(grandMonthBuy)}</span> · Bán: <span style="color:#16a34a">${fmtNum(grandMonthSell)}</span></div>
+            </div>
+          </div>
+
+          <div class="targets-table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Thương hiệu / Dòng xe</th>
+                  <th class="num">Chỉ tiêu Mua KHĐ (T${mo}/${yr})</th>
+                  <th class="num">Chỉ tiêu Bán XHĐ (T${mo}/${yr})</th>
+                  <th class="num">Lũy kế Mua cả năm ${yr} (SR này)</th>
+                  <th class="num">Lũy kế Bán cả năm ${yr} (SR này)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+                <tr style="background:#0f294a;color:#fff;font-weight:800">
+                  <td>TỔNG SHOWROOM: ${esc(sr)}</td>
+                  <td class="num">${fmtNum(grandMonthBuy)}</td>
+                  <td class="num">${fmtNum(grandMonthSell)}</td>
+                  <td class="num">${fmtNum(grandYearBuy)}</td>
+                  <td class="num">${fmtNum(grandYearSell)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Tổng hợp Chỉ tiêu các Showroom thuộc ${esc(activeCo.name)} (Năm ${yr})</h2>
+            <p class="muted">Tổng các Showroom bên dưới được tự động cộng dồn và đổ về tab <strong>Báo cáo → Kế hoạch ${yr}</strong></p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Showroom</th>
+                <th class="num">Mua KHĐ (T${mo})</th>
+                <th class="num">Bán XHĐ (T${mo})</th>
+                <th class="num">Tổng Mua cả năm ${yr}</th>
+                <th class="num">Tổng Bán cả năm ${yr}</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${summary.rows.map((r) => `
+                <tr style="${r.showroom === sr ? 'background:#eff6ff;font-weight:700' : ''}">
+                  <td>${r.showroom === sr ? '👉 ' : ''}${esc(r.showroom)}</td>
+                  <td class="num">${fmtNum(r.monthBuy)}</td>
+                  <td class="num">${fmtNum(r.monthSell)}</td>
+                  <td class="num"><strong>${fmtNum(r.yearBuy)}</strong></td>
+                  <td class="num"><strong>${fmtNum(r.yearSell)}</strong></td>
+                  <td><button type="button" class="btn btn-sm btn-secondary" data-pick-showroom="${esc(r.showroom)}">Chọn nhập</button></td>
+                </tr>
+              `).join('')}
+              <tr style="background:#f9d6c1;font-weight:800">
+                <td>TỔNG ${esc(activeCo.name)} (Đổ về Kế hoạch ${yr})</td>
+                <td class="num">${fmtNum(summary.total.monthBuy)}</td>
+                <td class="num">${fmtNum(summary.total.monthSell)}</td>
+                <td class="num">${fmtNum(summary.total.yearBuy)}</td>
+                <td class="num">${fmtNum(summary.total.yearSell)}</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      ${adminAllCompaniesHtml}
+    `;
+  }
+
+  // ---------- COMPANY PORTAL: DATA ENTRY VIEW ----------
+  function renderCompanyEntryView(state, co, scopedLeads) {
+    const q = ui.filters.search.trim().toLowerCase();
+    const filtered = scopedLeads.filter((l) => {
+      if (!q) return true;
+      return [l.id, l.customerName, l.phone, l.showroom, l.tvbh, l.sellUsed?.model, l.sellUsed?.vin, l.buyUsed?.model, l.buyUsed?.vin]
+        .join(' ').toLowerCase().includes(q);
+    });
+    const pendingCount = scopedLeads.filter((l) => l.syncStatus === 'pending').length;
+
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Danh sách Khách hàng của ${esc(co.name)} (${filtered.length} hồ sơ)</h2>
+            <p class="muted">Chỉ hiển thị khách hàng &amp; Showroom thuộc quyền quản lý của ${esc(co.name)}. Khi ấn Lưu sẽ đổ về Sheet Tổng.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${pendingCount > 0 ? `<button class="btn btn-success" id="btn-push-company-pending">⬆ Đẩy ${pendingCount} hồ sơ chờ lên Sheet Tổng</button>` : ''}
+            <button class="btn btn-primary" id="btn-open-new-lead-inline">+ Thêm hồ sơ KH mới</button>
+          </div>
+        </div>
+
+        <div class="panel-header" style="background:var(--surface-alt)">
+          <input type="text" class="search-input" id="company-lead-search" value="${esc(ui.filters.search)}" placeholder="Tìm Tên KH, SĐT, TVBH, Showroom, dòng xe, số khung..." />
+          <button class="btn btn-secondary" id="btn-export-company-csv">⬇ Xuất CSV đơn vị</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã HS</th>
+                <th>Ngày TX</th>
+                <th>Showroom / TVBH</th>
+                <th>Khách hàng</th>
+                <th>Luồng nhu cầu</th>
+                <th>Xe KH Bán (Thu mua)</th>
+                <th>Xe KH Mua (Bán ra)</th>
+                <th>Đồng bộ Sheet Tổng</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length ? filtered.map((l) => `
+                <tr class="clickable" data-edit-lead="${esc(l.id)}">
+                  <td><strong>${esc(l.id)}</strong></td>
+                  <td style="white-space:nowrap">${esc(l.firstContactDate)}</td>
+                  <td><strong>${esc(l.showroom)}</strong><br><span class="muted">${esc(l.tvbh)}</span></td>
+                  <td><strong>${esc(l.customerName)}</strong>${l.phone ? `<br><span class="muted">${esc(l.phone)}</span>` : ''}</td>
+                  <td>${esc(l.customerType)}</td>
+                  <td>${l.sellUsed?.model ? `${esc(l.sellUsed.brand)} ${esc(l.sellUsed.model)}` : '—'} ${l.sellUsed?.statusLast ? statusBadge(l.sellUsed.statusLast) : ''}</td>
+                  <td>${l.buyUsed?.model ? `${esc(l.buyUsed.brand)} ${esc(l.buyUsed.model)}` : '—'} ${l.buyUsed?.invoicePrice ? `<span class="badge badge-green">XHĐ ${fmtMoney(l.buyUsed.invoicePrice)}</span>` : (l.buyUsed?.statusLast ? statusBadge(l.buyUsed.statusLast) : '')}</td>
+                  <td>${l.syncStatus === 'synced' ? '<span class="badge badge-green">Đã đổ Sheet Tổng</span>' : '<span class="badge badge-amber">Chờ đẩy</span>'}</td>
+                </tr>
+              `).join('') : `
+                <tr>
+                  <td colspan="8" class="empty-state">
+                    Chưa có hồ sơ khách hàng nào cho <strong>${esc(co.name)}</strong>.<br />
+                    Bấm <strong>"+ Nhập khách hàng"</strong> để bắt đầu nhập dữ liệu mới.
+                  </td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- ADMIN PORTAL: GROSS PROFIT & LEDGER & SETTINGS ----------
+  function renderAdminProfitView(state, scopedLeads) {
+    const gp = window.Analytics.computeGrossProfitReport(state.leads, scopedLeads);
+    const s = gp.summary;
+
+    return `
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Số xe đã XHĐ</div>
+          <div class="kpi-value">${fmtNum(s.soldCount)}</div>
+          <div class="kpi-meta">Giao dịch ghi nhận doanh thu</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Tổng Doanh thu XHĐ</div>
+          <div class="kpi-value accent-blue">${fmtMoney(s.totalRevenue)}</div>
+          <div class="kpi-meta">Giá bán xuất hóa đơn</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Tổng Giá vốn + Tân trang</div>
+          <div class="kpi-value accent-amber">${fmtMoney(s.totalCostOfGoods + s.totalRefurbish)}</div>
+          <div class="kpi-meta">Giá mua: ${fmtMoney(s.totalCostOfGoods)} · Chi phí: ${fmtMoney(s.totalRefurbish)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Tổng Lợi nhuận gộp</div>
+          <div class="kpi-value accent-green">${fmtMoney(s.totalGrossProfit)}</div>
+          <div class="kpi-meta">Biên LN gộp bình quân: <strong>${s.avgMargin.toFixed(1)}%</strong></div>
+        </div>
+      </section>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Chi tiết Lợi nhuận gộp theo từng xe bán ra</h2>
+            <p class="muted">Tự động khớp Giá mua vào &amp; Chi phí theo Số khung (VIN) hoặc giá vốn nhập trực tiếp</p>
+          </div>
+          <button class="btn btn-sm btn-primary" id="btn-export-profit-csv">⬇ Xuất CSV Lợi nhuận gộp</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ngày XHĐ</th>
+                <th>Công ty / Showroom</th>
+                <th>Xe bán ra &amp; Số khung</th>
+                <th>Khách hàng</th>
+                <th class="num">Giá bán XHĐ</th>
+                <th class="num">Giá mua vào</th>
+                <th class="num">CP Tân trang</th>
+                <th class="num">Lợi nhuận gộp</th>
+                <th class="num">% Biên LN</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${gp.rows.length ? gp.rows.map((r) => `
+                <tr>
+                  <td style="white-space:nowrap">${esc(r.invoiceDate || '—')}</td>
+                  <td><strong>${esc(r.companyName)}</strong><br><span class="muted">${esc(r.showroom)} · ${esc(r.tvbh)}</span></td>
+                  <td><strong>${esc(r.carName)}</strong><br><span class="muted">VIN: ${esc(r.vin || 'Chưa có')}</span></td>
+                  <td>${esc(r.customerName)}</td>
+                  <td class="num"><strong>${fmtMoney(r.revenue)}</strong></td>
+                  <td class="num">${r.hasCostData ? fmtMoney(r.buyPrice) : '<span class="muted">Chưa có</span>'}</td>
+                  <td class="num">${fmtMoney(r.refurbishCost)}</td>
+                  <td class="num"><strong style="color:${r.grossProfit >= 0 ? 'var(--green-600)' : 'var(--red-600)'}">${r.hasCostData ? fmtMoney(r.grossProfit) : '—'}</strong></td>
+                  <td class="num">${r.marginPct != null ? r.marginPct.toFixed(1) + '%' : '—'}</td>
+                </tr>
+              `).join('') : '<tr><td colspan="9" class="empty-state">Chưa có xe xuất hóa đơn (XHĐ) để tính Lợi nhuận gộp.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function getFilteredLedger(state, scopedLeads) {
+    const yr = ui.filters.ledgerYear;
+    const mo = ui.filters.ledgerMonth;
+    const src = ui.filters.ledgerSource;
+    const st = ui.filters.ledgerStatus;
+    const mdl = ui.filters.ledgerModel;
+
+    const includeAllStatuses = st === 'KHQT' || st === 'GDTD' || st === 'FAIL';
+    const raw = window.Analytics.computePurchaseSalesLedger(scopedLeads, { includeAllStatuses });
+
+    const getYearFromDate = (d) => {
+      const m = String(d || '').match(/^(\d{4})/);
+      return m ? m[1] : '';
+    };
+
+    const getMonthFromDate = (d) => {
+      const m = String(d || '').match(/^\d{4}-(\d{1,2})/);
+      return m ? String(Number(m[1])) : '';
+    };
+
+    const matchModel = (carName) => {
+      if (mdl === 'ALL') return true;
+      return String(carName || '').toUpperCase().includes(mdl.toUpperCase());
+    };
+
+    const matchSource = (item) => {
+      if (src === 'ALL') return true;
+      if (src === 'EXTERNAL') return !item.isInternal;
+      if (src === 'INTERNAL') return Boolean(item.isInternal);
+      return true;
+    };
+
+    const matchStatus = (item, isSale) => {
+      if (st === 'ALL') return true;
+      const stLast = String(item.statusLast || item.status || '').trim().toUpperCase();
+      if (st === 'DA_XHD') return isSale && Boolean(item.isInvoiced);
+      if (st === 'BOOKING') return stLast === 'BOOKING';
+      if (st === 'GDTD') return stLast.includes('GDTD');
+      if (st === 'KHQT') return stLast.includes('KHQT');
+      if (st === 'FAIL') return stLast === 'FAIL';
+      return true;
+    };
+
+    const purchases = raw.purchases.filter((p) => {
+      if (yr !== 'ALL' && getYearFromDate(p.date) !== yr) return false;
+      if (mo !== 'ALL') {
+        const pm = getMonthFromDate(p.date) || (p.buyMonth ? String(Number(p.buyMonth)) : '');
+        if (pm !== mo) return false;
+      }
+      if (!matchSource(p)) return false;
+      if (!matchStatus(p, false)) return false;
+      if (!matchModel(p.carName)) return false;
+      return true;
+    });
+
+    const sales = raw.sales.filter((s) => {
+      if (yr !== 'ALL') {
+        const sy = getYearFromDate(s.invoiceDate) || getYearFromDate(s.contractDate) || getYearFromDate(s.firstContactDate);
+        if (sy !== yr) return false;
+      }
+      if (mo !== 'ALL') {
+        const sm = getMonthFromDate(s.invoiceDate)
+          || getMonthFromDate(s.contractDate)
+          || getMonthFromDate(s.firstContactDate)
+          || (s.invoiceMonth ? String(Number(s.invoiceMonth)) : '')
+          || (s.contractMonth ? String(Number(s.contractMonth)) : '');
+        if (sm !== mo) return false;
+      }
+      if (!matchSource(s)) return false;
+      if (!matchStatus(s, true)) return false;
+      if (!matchModel(s.carName)) return false;
+      return true;
+    });
+
+    return { purchases, sales };
+  }
+
+  function renderAdminLedgerView(state, scopedLeads) {
+    const ledger = getFilteredLedger(state, scopedLeads);
+    const showBuy = ui.ledgerSubTab === 'all' || ui.ledgerSubTab === 'purchases';
+    const showSell = ui.ledgerSubTab === 'all' || ui.ledgerSubTab === 'sales';
+
+    const yearOpts = ['<option value="ALL">Tất cả năm</option>', '<option value="2027">Năm 2027</option>', '<option value="2026">Năm 2026</option>', '<option value="2025">Năm 2025</option>', '<option value="2024">Năm 2024</option>'];
+    const monthOpts = ['<option value="ALL">Tất cả tháng</option>'];
+    for (let m = 1; m <= 12; m++) {
+      monthOpts.push(`<option value="${m}" ${ui.filters.ledgerMonth === String(m) ? 'selected' : ''}>Tháng ${m}</option>`);
+    }
+    const sourceOpts = [
+      { v: 'ALL', l: 'Tất cả nguồn xe' },
+      { v: 'EXTERNAL', l: 'Xe QSD mua ngoài' },
+      { v: 'INTERNAL', l: 'Xe QSD nội bộ' }
+    ].map((o) => `<option value="${o.v}" ${ui.filters.ledgerSource === o.v ? 'selected' : ''}>${o.l}</option>`);
+    const statusOpts = [
+      { v: 'ALL', l: 'Tất cả trạng thái cuối' },
+      { v: 'DA_XHD', l: 'Đã XHĐ' },
+      { v: 'BOOKING', l: 'BOOKING' },
+      { v: 'GDTD', l: 'GDTD' },
+      { v: 'KHQT', l: 'KHQT' },
+      { v: 'FAIL', l: 'FAIL' }
+    ].map((o) => `<option value="${o.v}" ${ui.filters.ledgerStatus === o.v ? 'selected' : ''}>${o.l}</option>`);
+
+    const seenModels = new Set();
+    const modelOpts = ['<option value="ALL">Tất cả Loại xe</option>'];
+    (state.masterData.models || []).forEach((m) => {
+      if (m.model && !seenModels.has(m.model)) {
+        seenModels.add(m.model);
+        modelOpts.push(`<option value="${esc(m.model)}" ${ui.filters.ledgerModel === m.model ? 'selected' : ''}>${esc(m.brand)} — ${esc(m.model)}</option>`);
+      }
+    });
+
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Bảng kê Mua vào &amp; Bán ra</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="ledger-filter-year" style="padding:6px 9px;font-size:12.5px">
+              ${yearOpts.map((o) => o.replace(`value="${ui.filters.ledgerYear}"`, `value="${ui.filters.ledgerYear}" selected`)).join('')}
+            </select>
+            <select id="ledger-filter-month" style="padding:6px 9px;font-size:12.5px">
+              ${monthOpts.join('')}
+            </select>
+            <select id="ledger-filter-source" style="padding:6px 9px;font-size:12.5px">
+              ${sourceOpts.join('')}
+            </select>
+            <select id="ledger-filter-status" style="padding:6px 9px;font-size:12.5px">
+              ${statusOpts.join('')}
+            </select>
+            <select id="ledger-filter-model" style="padding:6px 9px;font-size:12.5px;max-width:200px">
+              ${modelOpts.join('')}
+            </select>
+            <button class="btn btn-sm btn-secondary" id="btn-export-buy-ledger">⬇ Xuất Bảng kê Mua</button>
+            <button class="btn btn-sm btn-primary" id="btn-export-sell-ledger">⬇ Xuất Bảng kê Bán</button>
+          </div>
+        </div>
+        <div class="tabs">
+          <button class="tab-btn ${ui.ledgerSubTab === 'all' ? 'active' : ''}" data-lsub="all">Cả hai bảng kê</button>
+          <button class="tab-btn ${ui.ledgerSubTab === 'purchases' ? 'active' : ''}" data-lsub="purchases">Bảng kê Mua vào (${ledger.purchases.length})</button>
+          <button class="tab-btn ${ui.ledgerSubTab === 'sales' ? 'active' : ''}" data-lsub="sales">Bảng kê Bán ra (${ledger.sales.length})</button>
+        </div>
+
+        <div class="panel-body" style="display:flex;flex-direction:column;gap:22px">
+          ${showBuy ? `
+            <div>
+              <h3 style="margin:0 0 10px;font-size:14px;color:var(--amber-600)">A. BẢNG KÊ THU MUA / NHẬN KÝ GỬI XE QSD (${ledger.purchases.length} xe)</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã HS</th><th>Ngày mua</th><th>Công ty / Showroom</th><th>Khách bán</th>
+                      <th>Xe &amp; Năm SX</th><th>Biển số / VIN</th><th class="num">Giá mua vào</th><th class="num">CP Tân trang</th><th>Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ledger.purchases.length ? ledger.purchases.map((p) => `
+                      <tr>
+                        <td><strong>${esc(p.id)}</strong></td>
+                        <td>${esc(p.date || '—')}</td>
+                        <td><strong>${esc(p.companyName)}</strong><br><span class="muted">${esc(p.showroom)} · ${esc(p.tvbh)}</span></td>
+                        <td>${esc(p.customerName)}</td>
+                        <td><strong>${esc(p.carName)}</strong> ${esc(p.version)} (${esc(p.year)})</td>
+                        <td>${esc(p.plate || '—')}<br><span class="muted">${esc(p.vin || '—')}</span></td>
+                        <td class="num"><strong>${fmtMoney(p.buyPrice)}</strong></td>
+                        <td class="num">${fmtMoney(p.refurbishCost)}</td>
+                        <td>${statusBadge(p.status)}</td>
+                      </tr>
+                    `).join('') : '<tr><td colspan="9" class="empty-state">Chưa có giao dịch thu mua nào.</td></tr>'}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ` : ''}
+
+          ${showSell ? `
+            <div>
+              <h3 style="margin:0 0 10px;font-size:14px;color:var(--green-600)">B. BẢNG KÊ BÁN RA XE QSD (${ledger.sales.length} xe)</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã HS</th><th>Ngày Ký HĐ / XHĐ</th><th>Công ty / Showroom</th><th>Khách mua</th>
+                      <th>Xe &amp; Năm SX</th><th>Nguồn xe / VIN</th><th class="num">Giá bán XHĐ</th><th>Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ledger.sales.length ? ledger.sales.map((s) => `
+                      <tr>
+                        <td><strong>${esc(s.id)}</strong></td>
+                        <td>HĐ: ${esc(s.contractDate || '—')}<br>XHĐ: ${esc(s.invoiceDate || '—')}</td>
+                        <td><strong>${esc(s.companyName)}</strong><br><span class="muted">${esc(s.showroom)} · ${esc(s.tvbh)}</span></td>
+                        <td>${esc(s.customerName)}</td>
+                        <td><strong>${esc(s.carName)}</strong> ${esc(s.version)} (${esc(s.year)})</td>
+                        <td>${esc(s.sourceType || '—')}<br><span class="muted">${esc(s.vin || '—')}</span></td>
+                        <td class="num"><strong>${fmtMoney(s.invoicePrice)}</strong></td>
+                        <td>${statusBadge(s.status)}</td>
+                      </tr>
+                    `).join('') : '<tr><td colspan="8" class="empty-state">Chưa có giao dịch bán ra nào.</td></tr>'}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAdminSettingsView(state) {
+    const pendingCount = state.leads.filter((l) => l.syncStatus === 'pending').length;
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Cấu hình 1 Google Sheet Tổng (Toàn Tập Đoàn)</h2>
+            <p class="muted">21 công ty khi ấn Lưu sẽ tự động đổ dữ liệu về link Sheet Tổng duy nhất này</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${pendingCount > 0 ? `<button class="btn btn-success" id="btn-push-all-pending">⬆ Đẩy ${pendingCount} hồ sơ chờ lên Sheet Tổng</button>` : ''}
+            <button class="btn btn-primary" id="btn-push-all-force">🔄 Đồng bộ toàn bộ (${state.leads.length} HS) lên DATA_TONG</button>
+            <button class="btn btn-danger-ghost" id="btn-clear-all-data">🗑 Xóa toàn bộ dữ liệu test</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="master-config-form" class="form-grid cols-4">
+            <label class="span-2" style="grid-column:span 2">
+              <span>Link Google Sheet Tổng của bạn</span>
+              <input type="url" id="mc-sheetUrl" value="${esc(state.config.masterSheetUrl)}" placeholder="https://docs.google.com/spreadsheets/d/..." />
+            </label>
+            <label class="span-2" style="grid-column:span 2">
+              <span>Apps Script Web App URL (kết thúc bằng /exec)</span>
+              <input type="url" id="mc-appsScriptUrl" value="${esc(state.config.masterAppsScriptUrl)}" placeholder="https://script.google.com/macros/s/.../exec" />
+            </label>
+            <label class="span-4" style="grid-column:span 4">
+              <span>🔒 Khóa bảo mật API (API_SECRET_KEY — tùy chọn khi deploy rộng rãi, khớp với Script Properties trên Apps Script)</span>
+              <input type="password" id="mc-apiSecretKey" value="${esc(state.config.apiSecretKey || '')}" autocomplete="off" placeholder="Để trống nếu chưa bật API_SECRET_KEY trên Apps Script; dán chuỗi bí mật khi deploy cho nhiều người dùng..." />
+            </label>
+            <div class="span-4" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+              <label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
+                <input type="checkbox" id="mc-autoPush" ${state.config.autoPushOnSave ? 'checked' : ''} />
+                <span style="font-size:13px;color:var(--text)">Tự động đẩy thẳng lên Sheet Tổng mỗi khi Công ty tỉnh thành ấn Lưu</span>
+              </label>
+              <button type="submit" class="btn btn-primary">Lưu cấu hình Sheet Tổng</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">🛡 Trung tâm Bảo mật &amp; Nhật ký Kiểm toán (Security Audit Log)</h2>
+            <p class="muted">Mật khẩu mã hóa <strong>PBKDF2-SHA256 (100.000 vòng)</strong> · Tự khóa 5 phút nếu nhập sai 5 lần · Tự đăng xuất sau 30 phút không thao tác · CSP &amp; Chống Formula Injection đang bật</p>
+          </div>
+          <span class="badge badge-green">Bảo mật cao · Đang kích hoạt</span>
+        </div>
+        <div class="table-wrap" style="max-height:240px;overflow:auto">
+          <table>
+            <thead><tr><th>Thời gian</th><th>Hành động</th><th>Tài khoản</th><th>Chi tiết</th></tr></thead>
+            <tbody>
+              ${(state.auditLogs || []).length ? (state.auditLogs || []).slice(0, 30).map((a) => `
+                <tr>
+                  <td style="white-space:nowrap">${esc(String(a.time || '').slice(0, 19).replace('T', ' '))}</td>
+                  <td><span class="badge ${a.action.includes('FAIL') || a.action.includes('DELETED') ? 'badge-red' : 'badge-blue'}">${esc(a.action)}</span></td>
+                  <td><strong>${esc(a.actor)}</strong></td>
+                  <td>${esc(a.detail)}</td>
+                </tr>
+              `).join('') : '<tr><td colspan="4" class="empty-state">Chưa có sự kiện bảo mật nào được ghi nhận.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <section class="grid-2-equal">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Mã nguồn google-apps-script/Code.gs (Sheet Tổng)</h2>
+            <button class="btn btn-sm btn-primary" id="btn-copy-gas">📋 Copy Code.gs</button>
+          </div>
+          <div class="panel-body">
+            <pre class="code-box" id="gas-preview">// Đang tải...</pre>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Nhật ký đổ dữ liệu về Sheet Tổng</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Thời gian</th><th>Đơn vị</th><th>Chi tiết</th></tr></thead>
+              <tbody>
+                ${state.syncLogs.length ? state.syncLogs.map((log) => `
+                  <tr>
+                    <td style="white-space:nowrap">${esc(String(log.time || '').slice(0, 16).replace('T', ' '))}</td>
+                    <td><strong>${esc(log.companyName)}</strong></td>
+                    <td>${esc(log.message)}</td>
+                  </tr>
+                `).join('') : '<tr><td colspan="3" class="empty-state">Chưa có lịch sử đồng bộ.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">📥 Import Dữ liệu 2025, Thực hiện 2026 &amp; Chỉ tiêu 2026 từ 21 Link Google Sheets</h2>
+            <p class="muted">Dán <strong>1 link công ty</strong> hoặc <strong>nhiều link của từng Showroom (mỗi dòng 1 link — VD cho THACO AUTO TP. HCM)</strong> rồi bấm Import để gộp về tổng công ty</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="import-year-scope" style="padding:6px 10px;font-size:12.5px">
+              <option value="2026_2027">Năm 2026 &amp; 2027</option>
+              <option value="2027">Chỉ năm 2027</option>
+              <option value="2025_2026">Năm 2025 &amp; 2026</option>
+              <option value="2026">Chỉ năm 2026</option>
+              <option value="2025">Chỉ năm 2025</option>
+              <option value="ALL">Tất cả các năm</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-import-all-links">🚀 Import hàng loạt các Cty đã dán Link</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Mã</th><th>Công ty tỉnh thành</th><th>Link Google Sheet nguồn (DATA KH &amp; BÁO CÁO)</th><th class="num">Hồ sơ</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody>
+              ${state.companies.map((c) => {
+                const cnt = state.leads.filter((l) => l.companyId === c.id).length;
+                const linkCount = String(c.sourceSheetUrl || '').split(/[\r\n,\s]+/).filter((u) => u.includes('docs.google.com/spreadsheets')).length;
+                return `
+                  <tr>
+                    <td><strong>${esc(c.code)}</strong></td>
+                    <td><strong>${esc(c.name)}</strong><br><span class="muted">${esc(c.region)}</span>${linkCount > 1 ? `<br><span class="badge badge-blue">${linkCount} link Showroom</span>` : ''}</td>
+                    <td>
+                      <textarea rows="${c.id === 'CO-11' || linkCount > 1 ? 3 : 1}" data-co-source-url="${esc(c.id)}" placeholder="Dán 1 hoặc nhiều link Google Sheet (mỗi dòng 1 link Showroom)..." style="width:100%;min-width:260px;padding:5px 8px;font-size:12px;resize:vertical">${esc(c.sourceSheetUrl || '')}</textarea>
+                    </td>
+                    <td class="num"><strong>${fmtNum(cnt)}</strong></td>
+                    <td>
+                      <div style="display:flex;gap:5px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-sm btn-success" data-import-co-link="${esc(c.id)}">📥 Import Link</button>
+                        <button type="button" class="btn btn-sm btn-secondary" data-edit-sr="${esc(c.id)}">✏ Showroom</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- LEAD MODAL ----------
+  function fillSelect(id, options) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = options.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
+  }
+
+  function populateModelSelect(brand, selectId, currentVal) {
+    const state = window.AppStore.getState();
+    const el = document.getElementById(selectId);
+    if (!el) return;
+    const b = String(brand || '').trim().toUpperCase();
+    const models = state.masterData.models.filter((m) => !b || m.brand === b);
+    const opts = ['<option value="">-- Chọn loại xe --</option>'];
+    const seen = new Set();
+    models.forEach((m) => {
+      if (!seen.has(m.model)) {
+        seen.add(m.model);
+        opts.push(`<option value="${esc(m.model)}">${esc(m.model)}</option>`);
+      }
+    });
+    if (currentVal && !seen.has(currentVal)) {
+      opts.push(`<option value="${esc(currentVal)}">${esc(currentVal)}</option>`);
+    }
+    el.innerHTML = opts.join('');
+    el.value = currentVal || '';
+  }
+
+  function versionMatchesModel(versionStr, modelStr) {
+    if (!modelStr) return false;
+    const v = String(versionStr || '').toUpperCase().replace(/\s+/g, ' ');
+    const m = String(modelStr || '').toUpperCase().replace(/\s+/g, ' ').trim();
+    if (v.includes(m)) return true;
+    // Handle common variations in DANH MUC (e.g. MORNING vs MORING, NEW SONET vs SONET, MAZDA2 SEDAN vs MAZDA 2)
+    const stripped = m.replace(/^NEW\s+/, '').replace(/\s+(SEDAN|SPORT|XĂNG|DẦU|DẦU|HEV|HIỆN HỮU|CLAVIS|\(.*\))$/g, '').trim();
+    if (stripped.length >= 2 && v.includes(stripped)) return true;
+    if (stripped === 'MORNING' && v.includes('MORING')) return true;
+    const compactV = v.replace(/[\s\-]/g, '');
+    const compactM = stripped.replace(/[\s\-]/g, '');
+    if (compactM.length >= 3 && compactV.includes(compactM)) return true;
+    return false;
+  }
+
+  function populateVersionSelect(brand, model, selectId, currentVal) {
+    const state = window.AppStore.getState();
+    const el = document.getElementById(selectId);
+    if (!el) return;
+    const allVersions = state.masterData.versions || [];
+    const matched = [];
+    const others = [];
+    allVersions.forEach((v) => {
+      if (model && versionMatchesModel(v, model)) matched.push(v);
+      else others.push(v);
+    });
+
+    const parts = ['<option value="">-- Chọn phiên bản --</option>'];
+    if (matched.length > 0) {
+      parts.push(`<optgroup label="Phiên bản phù hợp (${esc(model)})">`);
+      matched.forEach((v) => parts.push(`<option value="${esc(v)}">${esc(v)}</option>`));
+      parts.push('</optgroup>');
+      parts.push('<optgroup label="Tất cả phiên bản khác">');
+      others.forEach((v) => parts.push(`<option value="${esc(v)}">${esc(v)}</option>`));
+      parts.push('</optgroup>');
+    } else {
+      allVersions.forEach((v) => parts.push(`<option value="${esc(v)}">${esc(v)}</option>`));
+    }
+
+    if (currentVal && !allVersions.includes(currentVal)) {
+      parts.push(`<option value="${esc(currentVal)}">${esc(currentVal)}</option>`);
+    }
+    el.innerHTML = parts.join('');
+    el.value = currentVal || '';
+  }
+
+  function updateVisibleSections() {
+    const type = document.getElementById('f-customerType').value;
+    document.getElementById('sec-sell-used').hidden = !(type.startsWith('1.') || type.startsWith('2.') || type.startsWith('3.'));
+    document.getElementById('sec-buy-used').hidden = !(type.startsWith('3.') || type.startsWith('4.'));
+    document.getElementById('sec-buy-new').hidden = !type.startsWith('1.');
+  }
+
+  function updateForecastModalSummary() {
+    const state = window.AppStore.getState();
+    const { year, month } = ui.reportDate;
+    const companyId = document.getElementById('fc-companyId').value;
+    const brand = document.getElementById('fc-brand').value;
+    const model = document.getElementById('fc-model').value;
+    const sr = document.getElementById('fc-showroom').value;
+    const co = (state.companies || []).find((c) => c.id === companyId);
+    const cur = window.AppStore.getModelShowroomForecast(year, month, companyId, sr, brand, model);
+    document.getElementById('fc-buy').value = cur.forecastBuy || 0;
+    document.getElementById('fc-sell').value = cur.forecastSell || 0;
+
+    const noteEl = document.getElementById('fc-summary-note');
+    if (co && noteEl) {
+      let totB = 0, totS = 0;
+      const items = [];
+      (co.showrooms || []).forEach((s) => {
+        const v = window.AppStore.getModelShowroomForecast(year, month, companyId, s, brand, model);
+        const b = Number(v.forecastBuy || 0);
+        const se = Number(v.forecastSell || 0);
+        if (b > 0 || se > 0) {
+          totB += b;
+          totS += se;
+          items.push(`${esc(s)}: Mua <strong>${b}</strong> / Bán <strong>${se}</strong>`);
+        }
+      });
+      noteEl.innerHTML = items.length
+        ? `<div>Đã nhập cho dòng xe <strong>${esc(model)}</strong> (Tổng: Mua <strong>${totB}</strong> / Bán <strong>${totS}</strong>):</div><div style="margin-top:4px">${items.join(' · ')}</div>`
+        : `Chưa có Showroom nào nhập Dự kiến TH cho dòng xe <strong>${esc(model)}</strong> trong Tháng ${month}/${year}.`;
+    }
+  }
+
+  function openForecastModal(scopeKey) {
+    const state = window.AppStore.getState();
+    const parts = String(scopeKey || '').split(':');
+    const companyId = parts[0];
+    const brand = parts[1];
+    const model = parts.slice(2).join(':');
+    const co = (state.companies || []).find((c) => c.id === companyId);
+    if (!co || !Array.isArray(co.showrooms) || !co.showrooms.length) {
+      toast('Công ty chưa có danh sách Showroom để phân bổ Dự kiến TH.', 'error');
+      return;
+    }
+    const { year, month } = ui.reportDate;
+    document.getElementById('fc-companyId').value = companyId;
+    document.getElementById('fc-brand').value = brand;
+    document.getElementById('fc-model').value = model;
+    document.getElementById('fc-dialog-title').textContent = `Dự kiến TH — ${brand} · ${model}`;
+    document.getElementById('fc-dialog-sub').textContent = `${co.name} · Tháng ${month}/${year}`;
+
+    fillSelect('fc-showroom', co.showrooms.map((s) => ({ v: s, t: s })));
+    const firstWithVal = co.showrooms.find((s) => {
+      const v = window.AppStore.getModelShowroomForecast(year, month, companyId, s, brand, model);
+      return Number(v.forecastBuy || 0) > 0 || Number(v.forecastSell || 0) > 0;
+    });
+    document.getElementById('fc-showroom').value = firstWithVal || co.showrooms[0];
+    updateForecastModalSummary();
+    document.getElementById('forecast-dialog').showModal();
+  }
+
+  function openLeadModal(leadId) {
+    const state = window.AppStore.getState();
+    const md = state.masterData;
+    const co = getActiveCompany(state);
+    if (!co) return;
+
+    fillSelect('f-showroom', co.showrooms.map((s) => ({ v: s, t: s })));
+    fillSelect('f-customerType', md.customerTypes.map((x) => ({ v: x, t: x })));
+    fillSelect('f-transactionForm', [{ v: '', t: '-- Chọn hình thức --' }, ...md.transactionForms.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-channel', [{ v: '', t: '-- Chọn kênh --' }, ...md.channels.map((x) => ({ v: x, t: x }))]);
+
+    const brandOpts = [{ v: '', t: '-- Chọn --' }, ...(md.allBrands || md.brands).map((b) => ({ v: b, t: b }))];
+    fillSelect('f-sell-brand', brandOpts);
+    fillSelect('f-buy-brand', brandOpts);
+    fillSelect('f-new-brand', brandOpts);
+
+    const yearOpts = [{ v: '', t: '-- Năm --' }, ...md.years.slice().reverse().map((y) => ({ v: y, t: y }))];
+    fillSelect('f-sell-year', yearOpts);
+    fillSelect('f-buy-year', yearOpts);
+
+    fillSelect('f-sell-inspection', [{ v: '', t: '-- Chọn --' }, ...md.inspectionStatuses.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-sell-statusFirst', [{ v: '', t: '-- Chọn --' }, ...md.sellUsedStatuses.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-sell-statusLast', [{ v: '', t: '-- Chọn --' }, ...md.sellUsedStatuses.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-buy-sourceType', [{ v: '', t: '-- Chọn --' }, ...md.sourceTypes.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-buy-statusFirst', [{ v: '', t: '-- Chọn --' }, ...md.buyUsedStatuses.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-buy-statusLast', [{ v: '', t: '-- Chọn --' }, ...md.buyUsedStatuses.map((x) => ({ v: x, t: x }))]);
+    fillSelect('f-new-statusLast', [{ v: '', t: '-- Chọn --' }, ...md.buyNewStatuses.map((x) => ({ v: x, t: x }))]);
+    document.getElementById('dl-colors').innerHTML = md.colors.map((c) => `<option value="${esc(c)}"></option>`).join('');
+
+    const form = document.getElementById('lead-form');
+    form.reset();
+    document.getElementById('f-companyId').value = co.id;
+    document.getElementById('f-companyName').value = `${co.code}. ${co.name}`;
+    const delBtn = document.getElementById('btn-delete-lead');
+
+    if (leadId) {
+      const l = state.leads.find((x) => x.id === leadId && x.companyId === co.id);
+      if (!l) return;
+      const curUser = getCurrentUser();
+      document.getElementById('lead-dialog-title').textContent = `Cập nhật Khách hàng · ${l.id}`;
+      delBtn.hidden = curUser && curUser.role === 'COMPANY_SUB';
+      document.getElementById('f-id').value = l.id;
+      document.getElementById('f-showroom').value = l.showroom || (co.showrooms[0] || '');
+      document.getElementById('f-tvbh').value = l.tvbh || '';
+      document.getElementById('f-firstContactDate').value = l.firstContactDate || '';
+      document.getElementById('f-customerName').value = l.customerName || '';
+      document.getElementById('f-phone').value = l.phone || '';
+      document.getElementById('f-customerType').value = l.customerType || md.customerTypes[0];
+      document.getElementById('f-transactionForm').value = l.transactionForm || '';
+      document.getElementById('f-channel').value = l.channel || '';
+
+      const s = l.sellUsed || {};
+      document.getElementById('f-sell-brand').value = s.brand || '';
+      populateModelSelect(s.brand, 'f-sell-model', s.model || '');
+      populateVersionSelect(s.brand, s.model || '', 'f-sell-version', s.version || '');
+      document.getElementById('f-sell-year').value = s.year || '';
+      document.getElementById('f-sell-color').value = s.color || '';
+      document.getElementById('f-sell-odo').value = s.odo || '';
+      document.getElementById('f-sell-plate').value = s.plate || '';
+      document.getElementById('f-sell-vin').value = s.vin || '';
+      document.getElementById('f-sell-inspection').value = s.inspection || '';
+      document.getElementById('f-sell-expectedPrice').value = s.expectedPrice || '';
+      document.getElementById('f-sell-marketPrice').value = s.marketPrice || '';
+      document.getElementById('f-sell-buyPrice').value = s.buyPrice || '';
+      document.getElementById('f-sell-refurbishCost').value = s.refurbishCost || '';
+      document.getElementById('f-sell-statusFirst').value = s.statusFirst || '';
+      document.getElementById('f-sell-statusLast').value = s.statusLast || '';
+      document.getElementById('f-sell-buyDate').value = s.buyDate || '';
+      document.getElementById('f-sell-note').value = s.note || '';
+
+      const b = l.buyUsed || {};
+      document.getElementById('f-buy-brand').value = b.brand || '';
+      populateModelSelect(b.brand, 'f-buy-model', b.model || '');
+      populateVersionSelect(b.brand, b.model || '', 'f-buy-version', b.version || '');
+      document.getElementById('f-buy-sourceType').value = b.sourceType || '';
+      document.getElementById('f-buy-year').value = b.year || '';
+      document.getElementById('f-buy-color').value = b.color || '';
+      document.getElementById('f-buy-vin').value = b.vin || '';
+      document.getElementById('f-buy-costPrice').value = b.costPrice || '';
+      document.getElementById('f-buy-statusFirst').value = b.statusFirst || '';
+      document.getElementById('f-buy-statusLast').value = b.statusLast || '';
+      document.getElementById('f-buy-contractDate').value = b.contractDate || '';
+      document.getElementById('f-buy-invoiceDate').value = b.invoiceDate || '';
+      document.getElementById('f-buy-invoicePrice').value = b.invoicePrice || '';
+      document.getElementById('f-buy-note').value = b.note || '';
+
+      const n = l.buyNew || {};
+      document.getElementById('f-new-brand').value = n.brand || '';
+      populateModelSelect(n.brand, 'f-new-model', n.model || '');
+      populateVersionSelect(n.brand, n.model || '', 'f-new-version', n.version || '');
+      document.getElementById('f-new-statusLast').value = n.statusLast || '';
+      document.getElementById('f-new-note').value = n.note || '';
+    } else {
+      document.getElementById('lead-dialog-title').textContent = `Nhập thông tin Khách hàng — ${co.name}`;
+      delBtn.hidden = true;
+      document.getElementById('f-id').value = '';
+      document.getElementById('f-firstContactDate').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('f-customerType').value = md.customerTypes[0];
+      populateModelSelect('', 'f-sell-model', '');
+      populateVersionSelect('', '', 'f-sell-version', '');
+      populateModelSelect('', 'f-buy-model', '');
+      populateVersionSelect('', '', 'f-buy-version', '');
+      populateModelSelect('', 'f-new-model', '');
+      populateVersionSelect('', '', 'f-new-version', '');
+    }
+
+    updateVisibleSections();
+    document.getElementById('lead-dialog').showModal();
+  }
+
+  async function handleLeadSubmit(e) {
+    e.preventDefault();
+    const id = document.getElementById('f-id').value;
+    const companyId = document.getElementById('f-companyId').value;
+    const payload = {
+      companyId,
+      showroom: document.getElementById('f-showroom').value,
+      tvbh: document.getElementById('f-tvbh').value.trim(),
+      firstContactDate: document.getElementById('f-firstContactDate').value,
+      customerName: document.getElementById('f-customerName').value.trim(),
+      phone: document.getElementById('f-phone').value.trim(),
+      customerType: document.getElementById('f-customerType').value,
+      transactionForm: document.getElementById('f-transactionForm').value,
+      channel: document.getElementById('f-channel').value,
+      sellUsed: {
+        brand: document.getElementById('f-sell-brand').value,
+        model: document.getElementById('f-sell-model').value.trim(),
+        version: document.getElementById('f-sell-version').value.trim(),
+        year: document.getElementById('f-sell-year').value,
+        color: document.getElementById('f-sell-color').value.trim(),
+        odo: document.getElementById('f-sell-odo').value.trim(),
+        plate: document.getElementById('f-sell-plate').value.trim(),
+        vin: document.getElementById('f-sell-vin').value.trim().toUpperCase(),
+        inspection: document.getElementById('f-sell-inspection').value,
+        expectedPrice: Number(document.getElementById('f-sell-expectedPrice').value) || 0,
+        marketPrice: Number(document.getElementById('f-sell-marketPrice').value) || 0,
+        buyPrice: Number(document.getElementById('f-sell-buyPrice').value) || 0,
+        refurbishCost: Number(document.getElementById('f-sell-refurbishCost').value) || 0,
+        statusFirst: document.getElementById('f-sell-statusFirst').value,
+        statusLast: document.getElementById('f-sell-statusLast').value,
+        buyDate: document.getElementById('f-sell-buyDate').value,
+        note: document.getElementById('f-sell-note').value.trim()
+      },
+      buyUsed: {
+        brand: document.getElementById('f-buy-brand').value,
+        model: document.getElementById('f-buy-model').value.trim(),
+        version: document.getElementById('f-buy-version').value.trim(),
+        sourceType: document.getElementById('f-buy-sourceType').value,
+        year: document.getElementById('f-buy-year').value,
+        color: document.getElementById('f-buy-color').value.trim(),
+        vin: document.getElementById('f-buy-vin').value.trim().toUpperCase(),
+        costPrice: Number(document.getElementById('f-buy-costPrice').value) || 0,
+        statusFirst: document.getElementById('f-buy-statusFirst').value,
+        statusLast: document.getElementById('f-buy-statusLast').value,
+        contractDate: document.getElementById('f-buy-contractDate').value,
+        invoiceDate: document.getElementById('f-buy-invoiceDate').value,
+        invoicePrice: Number(document.getElementById('f-buy-invoicePrice').value) || 0,
+        note: document.getElementById('f-buy-note').value.trim()
+      },
+      buyNew: {
+        brand: document.getElementById('f-new-brand').value,
+        model: document.getElementById('f-new-model').value.trim(),
+        version: document.getElementById('f-new-version').value.trim(),
+        statusLast: document.getElementById('f-new-statusLast').value,
+        note: document.getElementById('f-new-note').value.trim()
+      }
+    };
+
+    const savedLead = id ? window.AppStore.updateLead(id, payload) : window.AppStore.addLead(payload);
+    document.getElementById('lead-dialog').close();
+
+    const state = window.AppStore.getState();
+    if (state.config.autoPushOnSave && state.config.masterAppsScriptUrl) {
+      try {
+        await window.SheetSync.pushLeadsToMaster([savedLead], savedLead.companyName);
+        toast(`Đã lưu "${savedLead.customerName}" và đổ về Google Sheet Tổng!`, 'success');
+      } catch (err) {
+        toast(`Đã lưu trên App (đang chờ đẩy Sheet Tổng): ${err.message}`, 'error');
+      }
+    } else {
+      toast(`Đã lưu "${savedLead.customerName}" (sẵn sàng đẩy về Sheet Tổng).`, 'info');
+    }
+  }
+
+  // ---------- ADMIN TAB: USER APPROVAL & ACCOUNT MANAGEMENT ----------
+  function renderAdminUsersView(state) {
+    const users = state.users || [];
+    const pending = users.filter((u) => u.status === 'pending');
+    const activeUsers = users.filter((u) => u.status !== 'pending');
+
+    return `
+      <div class="panel" style="border-left:4px solid var(--thaco-red)">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">🔔 Yêu cầu đăng ký chờ phê duyệt (${pending.length})</h2>
+            <p class="muted">Người dùng đăng ký email @thaco.com.vn cần Quản trị chính phê duyệt và chọn loại tài khoản mới đăng nhập được</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Họ tên</th>
+                <th>Email (@thaco.com.vn)</th>
+                <th>Công ty tỉnh thành</th>
+                <th>Quyền đề xuất / Cấp quyền</th>
+                <th>Thời gian ĐK</th>
+                <th>Phê duyệt</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${pending.length ? pending.map((u) => `
+                <tr>
+                  <td><strong>${esc(u.fullName)}</strong></td>
+                  <td>${esc(u.email)}</td>
+                  <td><strong>${esc(u.companyName)}</strong></td>
+                  <td>
+                    <select data-approve-role="${esc(u.id)}" style="padding:5px 8px;font-size:12.5px">
+                      <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>Tài khoản chính (Xem toàn bộ Cty)</option>
+                      <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>Tài khoản phụ (Chỉ nhập liệu KH)</option>
+                      <option value="COMPANY_ADMIN" ${u.role === 'COMPANY_ADMIN' ? 'selected' : ''}>Quản trị Công ty (Dashboard/BC/LN gộp + Nhập Chỉ tiêu Cty)</option>
+                    </select>
+                  </td>
+                  <td style="white-space:nowrap">${esc(String(u.createdAt || '').slice(0, 16).replace('T', ' '))}</td>
+                  <td>
+                    <div style="display:flex;gap:6px">
+                      <button class="btn btn-sm btn-success" data-approve-user="${esc(u.id)}">✓ Phê duyệt</button>
+                      <button class="btn btn-sm btn-danger-ghost" data-reject-user="${esc(u.id)}">✕ Từ chối</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : '<tr><td colspan="6" class="empty-state">Hiện không có yêu cầu đăng ký nào đang chờ duyệt.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">➕ Cấp nhanh tài khoản mới cho Công ty tỉnh thành</h2>
+            <p class="muted">Mỗi công ty có thể tạo nhiều tài khoản: Tài khoản chính (xem tất cả tab) và Tài khoản phụ (chỉ nhập liệu KH)</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="admin-create-user-form" class="form-grid cols-4">
+            <label>
+              <span>Họ và tên *</span>
+              <input type="text" id="au-name" required placeholder="VD: Trần Văn B" />
+            </label>
+            <label>
+              <span>Email (@thaco.com.vn) *</span>
+              <input type="email" id="au-email" required placeholder="tranvanb@thaco.com.vn" />
+            </label>
+            <label>
+              <span>Mật khẩu (≥ 8 ký tự, không khoảng trắng) *</span>
+              <input type="text" id="au-pwd" required placeholder="VD: Thaco@26" />
+            </label>
+            <label>
+              <span>Công ty tỉnh thành *</span>
+              <select id="au-company" required>
+                ${state.companies.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
+              </select>
+            </label>
+            <label style="grid-column:span 2">
+              <span>Loại tài khoản *</span>
+              <select id="au-role" required>
+                <option value="COMPANY_MAIN">Tài khoản chính — Xem toàn bộ dữ liệu &amp; các tab của Công ty</option>
+                <option value="COMPANY_SUB">Tài khoản phụ — Chỉ nhập liệu thông tin khách hàng</option>
+                <option value="COMPANY_ADMIN">Quản trị Công ty — Xem Dashboard/Báo cáo/LN gộp &amp; Nhập Chỉ tiêu Cty mình</option>
+              </select>
+            </label>
+            <div style="grid-column:span 2;display:flex;align-items:flex-end;justify-content:flex-end">
+              <button type="submit" class="btn btn-primary">Tạo &amp; Kích hoạt ngay</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Danh sách Tài khoản toàn hệ thống (${activeUsers.length})</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Họ tên</th>
+                <th>Email</th>
+                <th>Đơn vị</th>
+                <th>Loại tài khoản</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${activeUsers.map((u) => {
+                const roleBadge = u.role === 'ADMIN'
+                  ? '<span class="badge badge-red">QUẢN TRỊ CHÍNH</span>'
+                  : u.role === 'COMPANY_ADMIN'
+                    ? '<span class="badge badge-blue">Quản trị Công ty</span>'
+                    : u.role === 'COMPANY_MAIN'
+                      ? '<span class="badge badge-green">Tài khoản chính</span>'
+                      : '<span class="badge badge-amber">Tài khoản phụ (Nhập liệu)</span>';
+                const stBadge = u.status === 'approved'
+                  ? '<span class="badge badge-green">Đang hoạt động</span>'
+                  : u.status === 'locked'
+                    ? '<span class="badge badge-red">Đã khóa</span>'
+                    : '<span class="badge badge-slate">Từ chối</span>';
+                return `
+                  <tr>
+                    <td><strong>${esc(u.fullName)}</strong></td>
+                    <td>${esc(u.email)}</td>
+                    <td>${esc(u.companyName)}</td>
+                    <td>${roleBadge}</td>
+                    <td>${stBadge}</td>
+                    <td>
+                      <div style="display:flex;gap:5px;flex-wrap:wrap">
+                        <button class="btn btn-sm btn-secondary" data-reset-pwd="${esc(u.id)}">🔑 Đổi MK</button>
+                        ${u.role !== 'ADMIN' ? `
+                          <select data-change-role="${esc(u.id)}" style="padding:4px 7px;font-size:12px">
+                            <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>TK Chính</option>
+                            <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>TK Phụ</option>
+                            <option value="COMPANY_ADMIN" ${u.role === 'COMPANY_ADMIN' ? 'selected' : ''}>Quản trị Cty</option>
+                          </select>
+                          <button class="btn btn-sm btn-secondary" data-toggle-lock="${esc(u.id)}">${u.status === 'locked' ? '🔓 Mở khóa' : '🔒 Khóa'}</button>
+                          <button class="btn btn-sm btn-danger-ghost" data-del-user="${esc(u.id)}">Xóa</button>
+                        ` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- RENDER & EVENT BINDING ----------
+  function render() {
+    const state = window.AppStore.getState();
+    const user = getCurrentUser();
+
+    const authScreen = document.getElementById('auth-screen');
+    const appShell = document.getElementById('app-shell');
+
+    if (!user) {
+      authScreen.hidden = false;
+      appShell.hidden = true;
+      renderAuthScreen(state);
+      return;
+    }
+
+    authScreen.hidden = true;
+    appShell.hidden = false;
+    renderChrome(state, user);
+
+    const scopedLeads = getScopedLeads(state);
+    const root = document.getElementById('view-root');
+
+    if ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !isAdminActingAsCompany(user)) {
+      const isGlobalAdmin = user.role === 'ADMIN';
+      const co = !isGlobalAdmin ? getActiveCompany(state) : null;
+      if (ui.adminTab === 'dashboard') root.innerHTML = renderDashboardView(state, isGlobalAdmin);
+      else if (!isGlobalAdmin && ui.adminTab === 'entry') root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
+      else if (ui.adminTab === 'report') root.innerHTML = isGlobalAdmin ? renderAdminReportView(state, user) : renderCompanyReportView(state, co);
+      else if (ui.adminTab === 'targets') root.innerHTML = renderTargetsView(state, user);
+      else if (ui.adminTab === 'profit') root.innerHTML = renderAdminProfitView(state, scopedLeads);
+      else if (ui.adminTab === 'ledger') root.innerHTML = renderAdminLedgerView(state, scopedLeads);
+      else if (isGlobalAdmin && ui.adminTab === 'users') root.innerHTML = renderAdminUsersView(state);
+      else if (isGlobalAdmin && ui.adminTab === 'settings') {
+        root.innerHTML = renderAdminSettingsView(state);
+        loadGasPreview();
+      } else {
+        root.innerHTML = renderDashboardView(state, isGlobalAdmin);
+      }
+    } else {
+      const co = getActiveCompany(state);
+      if (user.role === 'COMPANY_SUB' || ui.companyTab === 'entry') {
+        root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
+      } else if (ui.companyTab === 'dashboard') {
+        root.innerHTML = renderDashboardView(state, false);
+      } else if (ui.companyTab === 'targets') {
+        root.innerHTML = renderTargetsView(state, user);
+      } else {
+        root.innerHTML = renderCompanyReportView(state, co);
+      }
+    }
+
+    bindDynamicEvents(state, scopedLeads, user);
+  }
+
+  async function loadGasPreview() {
+    const el = document.getElementById('gas-preview');
+    if (!el) return;
+    try {
+      const r = await fetch('google-apps-script/Code.gs');
+      if (r.ok) el.textContent = await r.text();
+    } catch {
+      el.textContent = '// Mở file google-apps-script/Code.gs để copy.';
+    }
+  }
+
+  function bindDynamicEvents(state, scopedLeads) {
+    const autoHideSidebar = () => {
+      document.getElementById('sidebar').classList.remove('open');
+      if (window.innerWidth > 820) {
+        document.getElementById('app-shell').classList.add('sidebar-collapsed');
+      }
+    };
+    document.querySelectorAll('[data-admin-tab]').forEach((b) => {
+      b.addEventListener('click', () => { ui.adminTab = b.dataset.adminTab; autoHideSidebar(); render(); });
+    });
+    document.querySelectorAll('[data-company-tab]').forEach((b) => {
+      b.addEventListener('click', () => { ui.companyTab = b.dataset.companyTab; autoHideSidebar(); render(); });
+    });
+
+    const adminActSelect = document.getElementById('admin-act-company');
+    if (adminActSelect) {
+      adminActSelect.addEventListener('change', (e) => {
+        ui.adminActingCompanyId = e.target.value || null;
+        ui.companyTab = 'entry';
+        ui.filters.search = '';
+        render();
+      });
+    }
+    const backAdminBtn = document.getElementById('btn-back-admin');
+    if (backAdminBtn) {
+      backAdminBtn.addEventListener('click', () => {
+        ui.adminActingCompanyId = null;
+        render();
+      });
+    }
+
+    const topComp = document.getElementById('top-filter-company');
+    if (topComp) topComp.addEventListener('change', (e) => { ui.filters.companyId = e.target.value; render(); });
+
+    const topMonth = document.getElementById('top-filter-month');
+    if (topMonth) topMonth.addEventListener('change', (e) => { ui.filters.month = e.target.value; render(); });
+
+    const rptYear = document.getElementById('rpt-year');
+    if (rptYear) rptYear.addEventListener('change', (e) => {
+      ui.reportDate.year = Number(e.target.value);
+      const maxD = new Date(ui.reportDate.year, ui.reportDate.month, 0).getDate();
+      if (ui.reportDate.day > maxD) ui.reportDate.day = maxD;
+      updateManualDateOverrideFlag();
+      render();
+    });
+    const rptMonth = document.getElementById('rpt-month');
+    if (rptMonth) rptMonth.addEventListener('change', (e) => {
+      const val = e.target.value;
+      const u = getCurrentUser();
+      const acting = isAdminActingAsCompany(u);
+      const isDash = (u && (u.role === 'ADMIN' || u.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
+                     (u && (u.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'dashboard');
+      if (isDash) {
+        ui.dashboardMonth = val === 'ALL' ? 'ALL' : Number(val);
+        if (val !== 'ALL') {
+          ui.reportDate.month = Number(val);
+          const maxD = new Date(ui.reportDate.year, ui.reportDate.month, 0).getDate();
+          if (ui.reportDate.day > maxD) ui.reportDate.day = maxD;
+        }
+      } else {
+        ui.reportDate.month = Number(val);
+        ui.dashboardMonth = Number(val);
+        const maxD = new Date(ui.reportDate.year, ui.reportDate.month, 0).getDate();
+        if (ui.reportDate.day > maxD) ui.reportDate.day = maxD;
+      }
+      updateManualDateOverrideFlag();
+      render();
+    });
+    const rptDay = document.getElementById('rpt-day');
+    if (rptDay) rptDay.addEventListener('change', (e) => {
+      ui.reportDate.day = Number(e.target.value);
+      updateManualDateOverrideFlag();
+      render();
+    });
+    const rptTodayBtn = document.getElementById('btn-rpt-today');
+    if (rptTodayBtn) rptTodayBtn.addEventListener('click', () => syncReportDateToRealTime(true));
+
+    // Inline Target / Forecast Editing on 25-Col Report
+    document.querySelectorAll('[data-edit-target]').forEach((td) => {
+      td.addEventListener('click', () => {
+        const scopeKey = td.dataset.editTarget;
+        const field = td.dataset.field;
+        const { year, month } = ui.reportDate;
+        const parts = String(scopeKey || '').split(':');
+        const isCompanyModel = parts.length >= 3 && parts[0] !== 'GROUP' && parts[1] !== 'SR';
+        if ((field === 'forecastBuy' || field === 'forecastSell') && isCompanyModel) {
+          openForecastModal(scopeKey);
+          return;
+        }
+        const cur = window.AppStore.getTargetOrForecast(year, month, scopeKey)[field] || 0;
+        const val = prompt(`Nhập giá trị (${field}) cho Tháng ${month}/${year}:`, cur);
+        if (val === null) return;
+        const num = Number(val);
+        if (Number.isNaN(num) || num < 0) {
+          toast('Vui lòng nhập số hợp lệ (>= 0).', 'error');
+          return;
+        }
+        window.AppStore.setTargetOrForecast(year, month, scopeKey, { [field]: num });
+        toast('Đã cập nhật Chỉ tiêu / Dự kiến TH!', 'success');
+      });
+    });
+
+    // Inline Annual Plan Editing (T1..T12 — supports 2027 & 2026)
+    document.querySelectorAll('[data-plan-key]').forEach((td) => {
+      td.addEventListener('click', () => {
+        const scopeKey = td.dataset.planKey;
+        const kind = td.dataset.planKind;
+        const mIdx = Number(td.dataset.planMonth);
+        const planYear = Number(td.dataset.planYear) || 2026;
+        const cur = window.AppStore.getAnnualPlan(planYear, scopeKey)[kind][mIdx] || 0;
+        const label = kind === 'buy' ? 'Mua KHĐ' : 'Bán XHĐ';
+        const val = prompt(`Nhập Kế hoạch ${label} — Tháng ${mIdx + 1}/${planYear}:`, cur);
+        if (val === null) return;
+        const num = Number(val);
+        if (Number.isNaN(num) || num < 0) {
+          toast('Vui lòng nhập số hợp lệ (>= 0).', 'error');
+          return;
+        }
+        window.AppStore.setAnnualPlanCell(planYear, scopeKey, kind, mIdx, num);
+        toast(`Đã lưu Kế hoạch ${label} Tháng ${mIdx + 1}/${planYear}!`, 'success');
+      });
+    });
+
+    document.querySelectorAll('[data-rpt-sub]').forEach((b) => {
+      b.addEventListener('click', () => { ui.reportSubTab = b.dataset.rptSub; render(); });
+    });
+
+    document.querySelectorAll('[data-toggle-brand]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = btn.dataset.toggleBrand;
+        ui.expandedBrands[b] = !ui.expandedBrands[b];
+        render();
+      });
+    });
+
+    const toggleAllBtn = document.getElementById('btn-toggle-all-brands');
+    if (toggleAllBtn) {
+      toggleAllBtn.addEventListener('click', () => {
+        const brands = state.masterData.brands || ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
+        const anyOpen = Object.values(ui.expandedBrands).some(Boolean);
+        brands.forEach((b) => { ui.expandedBrands[b] = !anyOpen; });
+        render();
+      });
+    }
+
+    const newLeadTop = document.getElementById('btn-new-lead');
+    if (newLeadTop) newLeadTop.addEventListener('click', () => openLeadModal(null));
+    const newLeadInline = document.getElementById('btn-open-new-lead-inline');
+    if (newLeadInline) newLeadInline.addEventListener('click', () => openLeadModal(null));
+
+    const pullMasterBtn = document.getElementById('btn-pull-master');
+    if (pullMasterBtn) pullMasterBtn.addEventListener('click', async () => {
+      try {
+        const res = await window.SheetSync.pullAllFromMaster();
+        toast(`Đã đồng bộ từ Sheet Tổng: +${res.added} mới, cập nhật ${res.updated} hồ sơ!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    const coSearch = document.getElementById('company-lead-search');
+    if (coSearch) {
+      coSearch.addEventListener('input', (e) => {
+        ui.filters.search = e.target.value;
+        render();
+        const f = document.getElementById('company-lead-search');
+        if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      });
+    }
+
+    document.querySelectorAll('[data-edit-lead]').forEach((tr) => {
+      tr.addEventListener('click', () => openLeadModal(tr.dataset.editLead));
+    });
+
+    const expCoCsv = document.getElementById('btn-export-company-csv');
+    if (expCoCsv) expCoCsv.addEventListener('click', () => {
+      const co = getActiveCompany(state);
+      window.SheetSync.exportCsv(scopedLeads, `${co.code}_${co.name}.csv`);
+    });
+
+    const pushCoBtn = document.getElementById('btn-push-company-pending');
+    if (pushCoBtn) pushCoBtn.addEventListener('click', async () => {
+      const co = getActiveCompany(state);
+      const pending = scopedLeads.filter((l) => l.syncStatus === 'pending');
+      try {
+        await window.SheetSync.pushLeadsToMaster(pending, co.name);
+        toast(`Đã đẩy ${pending.length} hồ sơ của ${co.name} lên Sheet Tổng!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    document.querySelectorAll('[data-lsub]').forEach((b) => {
+      b.addEventListener('click', () => { ui.ledgerSubTab = b.dataset.lsub; render(); });
+    });
+
+    const tgtYearEl = document.getElementById('tgt-year');
+    if (tgtYearEl) tgtYearEl.addEventListener('change', (e) => {
+      ui.targetEditor.year = Number(e.target.value) || 2027;
+      render();
+    });
+    const tgtCompEl = document.getElementById('tgt-company');
+    if (tgtCompEl) tgtCompEl.addEventListener('change', (e) => {
+      ui.targetEditor.companyId = e.target.value;
+      ui.targetEditor.showroom = '';
+      render();
+    });
+    const tgtSrEl = document.getElementById('tgt-showroom');
+    if (tgtSrEl) tgtSrEl.addEventListener('change', (e) => {
+      ui.targetEditor.showroom = e.target.value;
+      render();
+    });
+    const tgtMonthEl = document.getElementById('tgt-month');
+    if (tgtMonthEl) tgtMonthEl.addEventListener('change', (e) => {
+      ui.targetEditor.month = Number(e.target.value) || 1;
+      render();
+    });
+
+    document.querySelectorAll('[data-pick-showroom]').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.targetEditor.showroom = b.dataset.pickShowroom;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    document.querySelectorAll('[data-pick-tgt-company]').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.targetEditor.companyId = b.dataset.pickTgtCompany;
+        ui.targetEditor.showroom = '';
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    const saveTgtBtn = document.getElementById('btn-save-showroom-targets');
+    if (saveTgtBtn) saveTgtBtn.addEventListener('click', () => {
+      const map = new Map();
+      document.querySelectorAll('.tgt-input').forEach((inp) => {
+        const brand = inp.dataset.tgtBrand;
+        const model = inp.dataset.tgtModel;
+        const kind = inp.dataset.tgtKind;
+        const key = `${brand}::${model}`;
+        if (!map.has(key)) map.set(key, { brand, model, buy: 0, sell: 0 });
+        map.get(key)[kind] = Math.max(0, Number(inp.value) || 0);
+      });
+      const yr = Number(ui.targetEditor.year) || 2027;
+      const mo = Number(ui.targetEditor.month) || 1;
+      const sr = ui.targetEditor.showroom;
+      const coId = ui.targetEditor.companyId;
+      try {
+        const res = window.AppStore.saveShowroomMonthTargets(yr, coId, sr, mo - 1, Array.from(map.values()));
+        toast(`Đã lưu chỉ tiêu ${sr} (T${mo}/${yr}) & tự động đổ về Kế hoạch ${yr} (Tổng Cty T${mo}: Mua ${res.coTotalBuy} / Bán ${res.coTotalSell})!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    const resetTgtBtn = document.getElementById('btn-reset-showroom-targets');
+    if (resetTgtBtn) resetTgtBtn.addEventListener('click', () => {
+      const yr = Number(ui.targetEditor.year) || 2027;
+      const mo = Number(ui.targetEditor.month) || 1;
+      const sr = ui.targetEditor.showroom;
+      if (!confirm(`Xóa trắng toàn bộ chỉ tiêu của ${sr} trong Tháng ${mo}/${yr}?`)) return;
+      const items = [];
+      const seen = new Set();
+      document.querySelectorAll('.tgt-input').forEach((inp) => {
+        const key = `${inp.dataset.tgtBrand}::${inp.dataset.tgtModel}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          items.push({ brand: inp.dataset.tgtBrand, model: inp.dataset.tgtModel, buy: 0, sell: 0 });
+        }
+      });
+      window.AppStore.saveShowroomMonthTargets(yr, ui.targetEditor.companyId, sr, mo - 1, items);
+      toast(`Đã xóa trắng chỉ tiêu ${sr} Tháng ${mo}/${yr}.`, 'info');
+    });
+
+    const ledgerYearEl = document.getElementById('ledger-filter-year');
+    if (ledgerYearEl) ledgerYearEl.addEventListener('change', (e) => { ui.filters.ledgerYear = e.target.value; render(); });
+    const ledgerMonthEl = document.getElementById('ledger-filter-month');
+    if (ledgerMonthEl) ledgerMonthEl.addEventListener('change', (e) => { ui.filters.ledgerMonth = e.target.value; render(); });
+    const ledgerSourceEl = document.getElementById('ledger-filter-source');
+    if (ledgerSourceEl) ledgerSourceEl.addEventListener('change', (e) => { ui.filters.ledgerSource = e.target.value; render(); });
+    const ledgerStatusEl = document.getElementById('ledger-filter-status');
+    if (ledgerStatusEl) ledgerStatusEl.addEventListener('change', (e) => { ui.filters.ledgerStatus = e.target.value; render(); });
+    const ledgerModelEl = document.getElementById('ledger-filter-model');
+    if (ledgerModelEl) ledgerModelEl.addEventListener('change', (e) => { ui.filters.ledgerModel = e.target.value; render(); });
+
+    const expReportSheet = document.getElementById('btn-export-report-sheet');
+    if (expReportSheet) expReportSheet.addEventListener('click', async () => {
+      const origText = expReportSheet.textContent;
+      expReportSheet.disabled = true;
+      expReportSheet.textContent = '⏳ Đang xuất TẤT CẢ báo cáo...';
+      try {
+        const { year, month, day } = ui.reportDate;
+        const res = await window.SheetSync.exportGroupReportToMasterSheet(state, year, month, day);
+        toast(`Đã xuất TẤT CẢ 6 báo cáo (2025–2027, ${res.writtenRows} dòng) sang tab "${res.sheet}" của Google Sheet Tổng!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        expReportSheet.disabled = false;
+        expReportSheet.textContent = origText;
+      }
+    });
+
+    const pullCoPlanBtn = document.getElementById('btn-pull-company-plan');
+    if (pullCoPlanBtn) pullCoPlanBtn.addEventListener('click', async () => {
+      const coId = pullCoPlanBtn.dataset.coPlanId;
+      const planYear = Number(pullCoPlanBtn.dataset.coPlanYear) || 2026;
+      const url = document.getElementById('co-plan-pull-url')?.value.trim();
+      const tab = document.getElementById('co-plan-pull-tab')?.value.trim();
+      const range = document.getElementById('co-plan-pull-range')?.value.trim();
+      const orig = pullCoPlanBtn.textContent;
+      pullCoPlanBtn.disabled = true;
+      pullCoPlanBtn.textContent = '⏳ Đang kéo...';
+      try {
+        const res = await window.SheetSync.pullCompanyPlanFromGoogleSheet(coId, url, tab, range, planYear);
+        toast(`Đã kéo Kế hoạch ${planYear} (${res.tabName}!${res.range}): ${res.matchedBrands} Thương hiệu, ${res.matchedModels} Dòng xe & ${res.matchedShowrooms} Showroom!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        pullCoPlanBtn.disabled = false;
+        pullCoPlanBtn.textContent = orig;
+      }
+    });
+
+    const pullPlanBtn = document.getElementById('btn-pull-plan-year');
+    if (pullPlanBtn) pullPlanBtn.addEventListener('click', async () => {
+      const planYear = Number(pullPlanBtn.dataset.planPullYear) || 2026;
+      const url = document.getElementById('plan-pull-url')?.value.trim();
+      const tab = document.getElementById('plan-pull-tab')?.value.trim();
+      const range = document.getElementById('plan-pull-range')?.value.trim();
+      const orig = pullPlanBtn.textContent;
+      pullPlanBtn.disabled = true;
+      pullPlanBtn.textContent = '⏳ Đang kéo...';
+      try {
+        const res = await window.SheetSync.pullPlan2026FromGoogleSheet(url, tab, range, planYear);
+        toast(`Đã kéo Kế hoạch ${planYear} (${res.tabName}!${res.range}): ${res.matchedBrands} Thương hiệu, ${res.matchedModels} Dòng xe & ${res.matchedCompanies} Công ty!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        pullPlanBtn.disabled = false;
+        pullPlanBtn.textContent = orig;
+      }
+    });
+
+    const expProfit = document.getElementById('btn-export-profit-csv');
+    if (expProfit) expProfit.addEventListener('click', () => {
+      const gp = window.Analytics.computeGrossProfitReport(state.leads, scopedLeads);
+      const headers = ['Ngày XHĐ', 'Công ty', 'Showroom', 'TVBH', 'Khách hàng', 'Xe bán', 'VIN', 'Giá bán XHĐ', 'Giá mua vào', 'CP Tân trang', 'Lợi nhuận gộp', '% Biên LN'];
+      const rows = gp.rows.map((r) => [r.invoiceDate, r.companyName, r.showroom, r.tvbh, r.customerName, r.carName, r.vin, r.revenue, r.buyPrice, r.refurbishCost, r.grossProfit, r.marginPct != null ? r.marginPct.toFixed(1) : '']);
+      window.SheetSync.exportTableToCsv(headers, rows, `THACO_LOI_NHUAN_GOP_${new Date().toISOString().slice(0, 10)}.csv`);
+    });
+
+    const expBuy = document.getElementById('btn-export-buy-ledger');
+    if (expBuy) expBuy.addEventListener('click', () => {
+      const l = getFilteredLedger(state, scopedLeads);
+      const headers = ['Mã HS', 'Ngày mua', 'Công ty', 'Showroom', 'TVBH', 'Khách bán', 'Xe', 'Năm', 'Biển số', 'VIN', 'Giá mua vào', 'CP Tân trang', 'Trạng thái'];
+      const rows = l.purchases.map((p) => [p.id, p.date, p.companyName, p.showroom, p.tvbh, p.customerName, p.carName, p.year, p.plate, p.vin, p.buyPrice, p.refurbishCost, p.status]);
+      window.SheetSync.exportTableToCsv(headers, rows, `BANG_KE_MUA_VAO_${new Date().toISOString().slice(0, 10)}.csv`);
+    });
+
+    const expSell = document.getElementById('btn-export-sell-ledger');
+    if (expSell) expSell.addEventListener('click', () => {
+      const l = getFilteredLedger(state, scopedLeads);
+      const headers = ['Mã HS', 'Ngày Ký HĐ', 'Ngày XHĐ', 'Công ty', 'Showroom', 'TVBH', 'Khách mua', 'Xe', 'Năm', 'Nguồn xe', 'VIN', 'Giá bán XHĐ', 'Trạng thái'];
+      const rows = l.sales.map((s) => [s.id, s.contractDate, s.invoiceDate, s.companyName, s.showroom, s.tvbh, s.customerName, s.carName, s.year, s.sourceType, s.vin, s.invoicePrice, s.status]);
+      window.SheetSync.exportTableToCsv(headers, rows, `BANG_KE_BAN_RA_${new Date().toISOString().slice(0, 10)}.csv`);
+    });
+
+    const mcForm = document.getElementById('master-config-form');
+    if (mcForm) mcForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      window.AppStore.updateMasterConfig({
+        masterSheetUrl: document.getElementById('mc-sheetUrl').value.trim(),
+        masterAppsScriptUrl: document.getElementById('mc-appsScriptUrl').value.trim(),
+        apiSecretKey: (document.getElementById('mc-apiSecretKey')?.value || '').trim(),
+        autoPushOnSave: document.getElementById('mc-autoPush').checked
+      });
+      toast('Đã lưu cấu hình Sheet Tổng & Bảo mật API!', 'success');
+    });
+
+    const pushAllBtn = document.getElementById('btn-push-all-pending');
+    if (pushAllBtn) pushAllBtn.addEventListener('click', async () => {
+      const pending = state.leads.filter((l) => l.syncStatus === 'pending');
+      try {
+        await window.SheetSync.pushLeadsToMaster(pending, 'Toàn Tập Đoàn');
+        toast(`Đã đẩy ${pending.length} hồ sơ chờ lên Sheet Tổng!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    const pushForceBtn = document.getElementById('btn-push-all-force');
+    if (pushForceBtn) pushForceBtn.addEventListener('click', async () => {
+      if (!state.leads.length) {
+        toast('Chưa có hồ sơ nào để đồng bộ.', 'info');
+        return;
+      }
+      const orig = pushForceBtn.textContent;
+      pushForceBtn.disabled = true;
+      pushForceBtn.textContent = `⏳ Đang đồng bộ ${state.leads.length} hồ sơ...`;
+      try {
+        const res = await window.SheetSync.pushLeadsToMaster(state.leads, 'Toàn Tập Đoàn (Chuẩn hóa)');
+        toast(`Đã đồng bộ toàn bộ lên DATA_TONG: +${res.inserted || 0} mới, cập nhật ${res.updated || 0} dòng!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        pushForceBtn.disabled = false;
+        pushForceBtn.textContent = orig;
+      }
+    });
+
+    const clearBtn = document.getElementById('btn-clear-all-data');
+    if (clearBtn) clearBtn.addEventListener('click', () => {
+      if (confirm('Xóa toàn bộ hồ sơ khách hàng đang lưu trên trình duyệt để làm mới hoàn toàn?')) {
+        window.AppStore.clearAllData();
+        toast('Đã xóa sạch toàn bộ dữ liệu!', 'info');
+      }
+    });
+
+    const copyGasBtn = document.getElementById('btn-copy-gas');
+    if (copyGasBtn) copyGasBtn.addEventListener('click', async () => {
+      const text = document.getElementById('gas-preview')?.textContent || '';
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('Đã copy mã google-apps-script/Code.gs!', 'success');
+      } catch {
+        toast('Không thể copy tự động — hãy bôi đen để copy.', 'error');
+      }
+    });
+
+    document.querySelectorAll('[data-co-source-url]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        window.AppStore.updateCompanySourceUrl(inp.dataset.coSourceUrl, inp.value);
+      });
+    });
+
+    document.querySelectorAll('[data-import-co-link]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cid = btn.dataset.importCoLink;
+        const inp = document.querySelector(`[data-co-source-url="${cid}"]`);
+        const url = inp ? inp.value.trim() : '';
+        const scope = document.getElementById('import-year-scope')?.value || '2025_2026';
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang đọc...';
+        try {
+          const res = await window.SheetSync.importFromCompanyGoogleSheet(cid, url, scope);
+          toast(`Import thành công (${res.linkCount} link): +${res.added} mới, cập nhật ${res.updated} hồ sơ, ${res.targetCount} dòng chỉ tiêu!`, 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+    });
+
+    const importAllBtn = document.getElementById('btn-import-all-links');
+    if (importAllBtn) {
+      importAllBtn.addEventListener('click', async () => {
+        const scope = document.getElementById('import-year-scope')?.value || '2025_2026';
+        const targets = [];
+        document.querySelectorAll('[data-co-source-url]').forEach((inp) => {
+          const u = inp.value.trim();
+          if (u) targets.push({ id: inp.dataset.coSourceUrl, url: u });
+        });
+        if (!targets.length) {
+          toast('Chưa có công ty nào được dán Link Google Sheet.', 'error');
+          return;
+        }
+        importAllBtn.disabled = true;
+        let totalAdded = 0, totalErr = 0;
+        for (let i = 0; i < targets.length; i++) {
+          importAllBtn.textContent = `⏳ Đang import (${i + 1}/${targets.length})...`;
+          try {
+            const r = await window.SheetSync.importFromCompanyGoogleSheet(targets[i].id, targets[i].url, scope);
+            totalAdded += r.added;
+          } catch (e) {
+            totalErr++;
+            toast(`Lỗi ${targets[i].id}: ${e.message}`, 'error');
+          }
+        }
+        importAllBtn.disabled = false;
+        importAllBtn.textContent = '🚀 Import hàng loạt các Cty đã dán Link';
+        toast(`Hoàn tất import ${targets.length} công ty: +${totalAdded} hồ sơ mới${totalErr ? ` (${totalErr} lỗi)` : ''}.`, totalErr ? 'info' : 'success');
+      });
+    }
+
+    document.querySelectorAll('[data-edit-sr]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const co = state.companies.find((c) => c.id === btn.dataset.editSr);
+        if (!co) return;
+        document.getElementById('sr-companyId').value = co.id;
+        document.getElementById('sr-dialog-title').textContent = `Showroom quản lý — ${co.name}`;
+        document.getElementById('sr-dialog-sub').textContent = co.provinces;
+        document.getElementById('sr-list').value = co.showrooms.join('\n');
+        document.getElementById('showroom-dialog').showModal();
+      });
+    });
+
+    document.querySelectorAll('[data-print-report]').forEach((btn) => {
+      btn.addEventListener('click', () => window.print());
+    });
+
+    // Admin User Management events
+    const adminCreateUserForm = document.getElementById('admin-create-user-form');
+    if (adminCreateUserForm) {
+      adminCreateUserForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await window.AppStore.createApprovedUserByAdmin({
+            fullName: document.getElementById('au-name').value,
+            email: document.getElementById('au-email').value,
+            password: document.getElementById('au-pwd').value,
+            companyId: document.getElementById('au-company').value,
+            role: document.getElementById('au-role').value
+          });
+          toast('Đã tạo và kích hoạt tài khoản thành công!', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    }
+
+    document.querySelectorAll('[data-approve-user]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.approveUser;
+        const roleSel = document.querySelector(`[data-approve-role="${uid}"]`);
+        const chosenRole = roleSel ? roleSel.value : 'COMPANY_SUB';
+        try {
+          await window.AppStore.updateUserByAdmin(uid, { status: 'approved', role: chosenRole });
+          toast('Đã phê duyệt và cấp quyền tài khoản!', 'success');
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    });
+
+    document.querySelectorAll('[data-reject-user]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await window.AppStore.updateUserByAdmin(btn.dataset.rejectUser, { status: 'rejected' });
+          toast('Đã từ chối yêu cầu đăng ký.', 'info');
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    });
+
+    document.querySelectorAll('[data-change-role]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const u = (state.users || []).find((x) => x.id === sel.dataset.changeRole);
+        if (!u) return;
+        const nextRole = sel.value;
+        const label = nextRole === 'COMPANY_ADMIN'
+          ? 'Quản trị Công ty'
+          : (nextRole === 'COMPANY_MAIN' ? 'Tài khoản chính' : 'Tài khoản phụ');
+        try {
+          await window.AppStore.updateUserByAdmin(u.id, { role: nextRole });
+          toast(`Đã chuyển ${u.email} sang vai trò ${label}.`, 'success');
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    });
+
+    document.querySelectorAll('[data-toggle-lock]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const u = (state.users || []).find((x) => x.id === btn.dataset.toggleLock);
+        if (!u) return;
+        const next = u.status === 'locked' ? 'approved' : 'locked';
+        try {
+          await window.AppStore.updateUserByAdmin(u.id, { status: next });
+          toast(next === 'locked' ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.', 'info');
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    });
+
+    document.querySelectorAll('[data-reset-pwd]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const u = (state.users || []).find((x) => x.id === btn.dataset.resetPwd);
+        if (!u) return;
+        const np = prompt(`Nhập mật khẩu mới cho ${u.email} (tối thiểu 8 ký tự, gồm HOA + thường + số, không khoảng trắng):`);
+        if (np === null) return;
+        try {
+          await window.AppStore.updateUserByAdmin(u.id, { password: np });
+          toast(`Đã cập nhật & mã hóa mật khẩu cho ${u.email}!`, 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-del-user]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (confirm('Xóa tài khoản này khỏi hệ thống?')) {
+          window.AppStore.deleteUserByAdmin(btn.dataset.delUser);
+          toast('Đã xóa tài khoản.', 'info');
+        }
+      });
+    });
+  }
+
+  function init() {
+    // Auth Screen Tabs & Forms
+    document.getElementById('tab-login').addEventListener('click', () => {
+      ui.authMode = 'login';
+      showAuthAlert('');
+      render();
+    });
+    document.getElementById('tab-register').addEventListener('click', () => {
+      ui.authMode = 'register';
+      showAuthAlert('');
+      render();
+    });
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showAuthAlert('');
+      try {
+        const companyId = document.getElementById('login-company').value;
+        const email = document.getElementById('login-email').value;
+        const pwd = document.getElementById('login-password').value;
+        const user = await window.AppStore.login(email, pwd, companyId);
+        ui.filters.search = '';
+        ui.filters.companyId = 'ALL';
+        ui.companyTab = 'entry';
+        ui.adminTab = 'dashboard';
+        document.getElementById('login-password').value = '';
+        toast(`Chào mừng ${user.fullName} đăng nhập hệ thống THACO AUTO!`, 'success');
+      } catch (err) {
+        showAuthAlert(err.message, 'error');
+      }
+    });
+
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showAuthAlert('');
+      try {
+        const res = await window.AppStore.registerAccount({
+          fullName: document.getElementById('reg-fullname').value,
+          companyId: document.getElementById('reg-company').value,
+          requestedRole: document.getElementById('reg-role').value,
+          email: document.getElementById('reg-email').value,
+          password: document.getElementById('reg-password').value
+        });
+        document.getElementById('register-form').reset();
+        showAuthAlert(
+          `Đã gửi yêu cầu đăng ký cho ${res.email} (${res.companyName}) thành công! Vui lòng chờ Quản trị chính phê duyệt cấp tài khoản trước khi đăng nhập.`,
+          'success'
+        );
+      } catch (err) {
+        showAuthAlert(err.message, 'error');
+      }
+    });
+
+    const changePwdBtn = document.getElementById('btn-change-pwd');
+    if (changePwdBtn) {
+      changePwdBtn.addEventListener('click', () => {
+        document.getElementById('password-form').reset();
+        document.getElementById('password-dialog').showModal();
+      });
+    }
+    document.getElementById('btn-close-pwd').addEventListener('click', () => document.getElementById('password-dialog').close());
+    document.getElementById('btn-cancel-pwd').addEventListener('click', () => document.getElementById('password-dialog').close());
+    document.getElementById('password-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const curP = document.getElementById('pwd-current').value;
+      const newP = document.getElementById('pwd-new').value;
+      const cfmP = document.getElementById('pwd-confirm').value;
+      if (newP !== cfmP) {
+        toast('Mật khẩu nhập lại không khớp.', 'error');
+        return;
+      }
+      try {
+        await window.AppStore.changeOwnPassword(curP, newP);
+        document.getElementById('password-dialog').close();
+        document.getElementById('password-form').reset();
+        toast('Đã đổi mật khẩu & mã hóa an toàn (PBKDF2-SHA256)!', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    // Gia hạn phiên đăng nhập khi người dùng thao tác (throttle 30s) & tự đăng xuất nếu hết hạn
+    let lastTouchMs = 0;
+    const onUserActivity = () => {
+      const nowMs = Date.now();
+      if (nowMs - lastTouchMs > 30000) {
+        lastTouchMs = nowMs;
+        window.AppStore.touchSession();
+      }
+    };
+    ['click', 'keydown', 'pointerdown'].forEach((ev) => document.addEventListener(ev, onUserActivity, { passive: true }));
+    setInterval(() => {
+      const wasLoggedIn = !document.getElementById('app-shell').hidden;
+      const u = window.AppStore.getCurrentUser();
+      if (wasLoggedIn && !u) {
+        toast('Phiên đăng nhập đã hết hạn sau 30 phút không thao tác. Vui lòng đăng nhập lại.', 'info');
+        render();
+      }
+    }, 60000);
+
+    document.getElementById('btn-logout').addEventListener('click', () => {
+      ui.adminActingCompanyId = null;
+      window.AppStore.logout();
+      showAuthAlert('');
+      toast('Đã đăng xuất khỏi hệ thống.', 'info');
+    });
+
+    const toggleMenu = () => {
+      if (window.innerWidth <= 820) {
+        document.getElementById('sidebar').classList.toggle('open');
+      } else {
+        document.getElementById('app-shell').classList.toggle('sidebar-collapsed');
+      }
+    };
+    document.getElementById('btn-menu').addEventListener('click', toggleMenu);
+    const hideSidebarBtn = document.getElementById('btn-hide-sidebar');
+    if (hideSidebarBtn) hideSidebarBtn.addEventListener('click', toggleMenu);
+
+    document.getElementById('btn-close-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
+    document.getElementById('btn-cancel-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
+    document.getElementById('lead-form').addEventListener('submit', handleLeadSubmit);
+    document.getElementById('btn-delete-lead').addEventListener('click', async () => {
+      const id = document.getElementById('f-id').value;
+      if (!id || !confirm('Xóa hồ sơ khách hàng này trên App và trên Google Sheet Tổng (DATA_TONG)?')) return;
+      const state = window.AppStore.getState();
+      const lead = state.leads.find((l) => l.id === id);
+      const companyLabel = lead ? lead.companyName : 'Sheet Tổng';
+      window.AppStore.deleteLead(id);
+      document.getElementById('lead-dialog').close();
+
+      if (state.config.masterAppsScriptUrl) {
+        try {
+          const res = await window.SheetSync.deleteLeadsFromMaster([id], companyLabel);
+          toast(`Đã xóa hồ sơ ${id} trên App và trên Sheet Tổng (${res.deleted || 0} dòng)!`, 'success');
+        } catch (err) {
+          toast(`Đã xóa trên App (chờ đồng bộ xóa trên Sheet Tổng): ${err.message}`, 'error');
+        }
+      } else {
+        toast(`Đã xóa hồ sơ ${id} trên App.`, 'info');
+      }
+    });
+
+    document.getElementById('f-customerType').addEventListener('change', updateVisibleSections);
+    document.getElementById('f-sell-brand').addEventListener('change', (e) => {
+      populateModelSelect(e.target.value, 'f-sell-model', '');
+      populateVersionSelect(e.target.value, '', 'f-sell-version', '');
+    });
+    document.getElementById('f-sell-model').addEventListener('change', (e) => {
+      populateVersionSelect(document.getElementById('f-sell-brand').value, e.target.value, 'f-sell-version', '');
+    });
+    document.getElementById('f-buy-brand').addEventListener('change', (e) => {
+      populateModelSelect(e.target.value, 'f-buy-model', '');
+      populateVersionSelect(e.target.value, '', 'f-buy-version', '');
+    });
+    document.getElementById('f-buy-model').addEventListener('change', (e) => {
+      populateVersionSelect(document.getElementById('f-buy-brand').value, e.target.value, 'f-buy-version', '');
+    });
+    document.getElementById('f-new-brand').addEventListener('change', (e) => {
+      populateModelSelect(e.target.value, 'f-new-model', '');
+      populateVersionSelect(e.target.value, '', 'f-new-version', '');
+    });
+    document.getElementById('f-new-model').addEventListener('change', (e) => {
+      populateVersionSelect(document.getElementById('f-new-brand').value, e.target.value, 'f-new-version', '');
+    });
+
+    document.getElementById('btn-close-sr').addEventListener('click', () => document.getElementById('showroom-dialog').close());
+    document.getElementById('btn-cancel-sr').addEventListener('click', () => document.getElementById('showroom-dialog').close());
+    document.getElementById('showroom-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('sr-companyId').value;
+      const list = document.getElementById('sr-list').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      window.AppStore.updateCompanyShowrooms(id, list);
+      document.getElementById('showroom-dialog').close();
+      toast('Đã cập nhật danh sách Showroom!', 'success');
+    });
+
+    document.getElementById('btn-close-fc').addEventListener('click', () => document.getElementById('forecast-dialog').close());
+    document.getElementById('btn-cancel-fc').addEventListener('click', () => document.getElementById('forecast-dialog').close());
+    document.getElementById('fc-showroom').addEventListener('change', updateForecastModalSummary);
+    document.getElementById('forecast-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const { year, month } = ui.reportDate;
+      const companyId = document.getElementById('fc-companyId').value;
+      const showroom = document.getElementById('fc-showroom').value;
+      const brand = document.getElementById('fc-brand').value;
+      const model = document.getElementById('fc-model').value;
+      const buyVal = Math.max(0, Number(document.getElementById('fc-buy').value) || 0);
+      const sellVal = Math.max(0, Number(document.getElementById('fc-sell').value) || 0);
+      window.AppStore.setModelShowroomForecast(year, month, companyId, showroom, brand, model, buyVal, sellVal);
+      document.getElementById('forecast-dialog').close();
+      toast(`Đã lưu Dự kiến TH (${model} — ${showroom}): Mua ${buyVal} / Bán ${sellVal}!`, 'success');
+    });
+
+    window.AppStore.subscribe(() => render());
+    render();
+
+    // Tự động chuyển sang ngày/tháng/năm mới theo đồng hồ thời gian thực (khi sang ngày mới / hết tháng 12 → tháng 1 → tháng 2...)
+    setInterval(() => syncReportDateToRealTime(false), 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncReportDateToRealTime(false);
+    });
+    window.addEventListener('focus', () => syncReportDateToRealTime(false));
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

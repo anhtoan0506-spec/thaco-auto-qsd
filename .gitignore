@@ -1,0 +1,18 @@
+# Không đẩy dữ liệu khách hàng cục bộ và script nội bộ lên GitHub
+data/
+scripts/
+js/seed-data.js
+ui-preview.html
+start-app.ps1
+start-app.bat
+*.xlsx
+*.csv
+*.log
+
+# Vercel & Environment secrets
+.vercel
+.env
+.env.*
+node_modules/
+.DS_Store
+Thumbs.db
