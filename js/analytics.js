@@ -693,11 +693,19 @@
     return { brandRows, totalRow, showroomRows, totalShowrooms };
   }
 
-  function computeGroupReport(state, year, month, refDay) {
+  function computeGroupReport(state, year, month, refDay, regionFilter) {
     const brands = state.masterData.brands || ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
     const targetOnlyFields = ['tBuyKhqt', 'tBuyGdtd', 'tBuyKhd', 'tSellKhqt', 'tSellGdtd', 'tSellKhd', 'tSellXhd'];
     const forecastFields = ['forecastBuy', 'forecastSell'];
     const mIdx = Math.max(0, Math.min(11, Number(month) - 1));
+    const scopedCompanies = regionFilter
+      ? state.companies.filter((c) => c.region === regionFilter)
+      : state.companies;
+    const scopedCoIds = new Set(scopedCompanies.map((c) => c.id));
+    const scopedLeads = regionFilter
+      ? state.leads.filter((l) => scopedCoIds.has(l.companyId))
+      : state.leads;
+    const scopePrefix = regionFilter ? (regionFilter === 'PHÍA BẮC' ? 'REGION_NORTH' : 'REGION_SOUTH') : 'GROUP';
 
     const hasAnnualPlanData = (key) => {
       const p = state.annualPlans && state.annualPlans[key];
@@ -705,19 +713,19 @@
     };
 
     const brandRows = brands.map((b) => {
-      const row = buildBrandWithModels25(state.leads, state, year, month, refDay, 'GROUP', b);
-      const hasGroupBrandPlan = hasAnnualPlanData(`${year}:GROUP:${b}`);
+      const row = buildBrandWithModels25(scopedLeads, state, year, month, refDay, scopePrefix, b);
+      const hasGroupBrandPlan = !regionFilter && hasAnnualPlanData(`${year}:GROUP:${b}`);
 
-      // Aggregate each model row across all 21 companies ONLY when GROUP plan is absent (giữ nguyên Kế hoạch năm đồng bộ từ annualPlans)
+      // Aggregate each model row across scoped companies ONLY when GROUP plan is absent (giữ nguyên Kế hoạch năm đồng bộ từ annualPlans)
       if (Array.isArray(row.modelRows)) {
         row.modelRows.forEach((mr) => {
-          const hasGroupModelPlan = hasAnnualPlanData(`${year}:GROUP:${b}:${mr.label}`);
-          const directM = (state.targets && state.targets[`${year}-${month}:GROUP:${b}:${mr.label}`]) || {};
+          const hasGroupModelPlan = !regionFilter && hasAnnualPlanData(`${year}:GROUP:${b}:${mr.label}`);
+          const directM = (state.targets && state.targets[`${year}-${month}:${scopePrefix}:${b}:${mr.label}`]) || {};
           if (!hasGroupModelPlan && !hasGroupBrandPlan) {
             targetOnlyFields.forEach((k) => {
               if (!directM[k]) {
                 let sumM = 0;
-                state.companies.forEach((c) => {
+                scopedCompanies.forEach((c) => {
                   const cp = state.annualPlans && state.annualPlans[`${year}:${c.id}:${b}:${mr.label}`];
                   if (cp) {
                     const pb = Number(cp.buy?.[mIdx] || 0);
@@ -737,11 +745,11 @@
               }
             });
           }
-          // Dự kiến TH luôn cộng dồn từ các Công ty (bao gồm nhập theo Showroom + Dòng xe) nếu Tập đoàn chưa nhập trực tiếp
+          // Dự kiến TH luôn cộng dồn từ các Công ty (bao gồm nhập theo Showroom + Dòng xe) nếu chưa nhập trực tiếp
           forecastFields.forEach((k) => {
             if (!directM[k]) {
               let sumF = 0;
-              state.companies.forEach((c) => {
+              scopedCompanies.forEach((c) => {
                 const cm = getCompanyModelForecast(state, year, month, c.id, b, mr.label);
                 sumF += Number(cm[k] || 0);
               });
@@ -752,7 +760,7 @@
       }
 
       // Aggregate brand row: nếu đã có Kế hoạch năm ở GROUP:brand thì giữ nguyên để khớp 100% Kế hoạch năm
-      const directB = (state.targets && state.targets[`${year}-${month}:GROUP:${b}`]) || {};
+      const directB = (state.targets && state.targets[`${year}-${month}:${scopePrefix}:${b}`]) || {};
       const sumModels = sumReportRows(row.modelRows || [], b, 'brand');
       if (!hasGroupBrandPlan) {
         targetOnlyFields.forEach((k) => {
@@ -760,7 +768,7 @@
             row[k] = Number(directB[k]);
           } else {
             let sumCoBrand = 0;
-            state.companies.forEach((c) => {
+            scopedCompanies.forEach((c) => {
               const cp = state.annualPlans && state.annualPlans[`${year}:${c.id}:${b}`];
               if (cp) {
                 const pb = Number(cp.buy?.[mIdx] || 0);
@@ -793,7 +801,7 @@
           row[k] = Number(directB[k]);
         } else {
           let sumCoF = 0;
-          state.companies.forEach((c) => {
+          scopedCompanies.forEach((c) => {
             const models = REPORT_MODELS_BY_BRAND[b] || [b];
             let sumCoModels = 0;
             models.forEach((m) => {
@@ -848,11 +856,31 @@
       return tRow;
     }
 
-    const northRows = state.companies.filter((c) => c.region === 'PHÍA BẮC').map(buildCompanyRow);
+    const northRows = (!regionFilter || regionFilter === 'PHÍA BẮC')
+      ? state.companies.filter((c) => c.region === 'PHÍA BẮC').map(buildCompanyRow)
+      : [];
     const totalNorth = sumReportRows(northRows, 'TỔNG PHÍA BẮC', 'region-total');
 
-    const southRows = state.companies.filter((c) => c.region === 'PHÍA NAM').map(buildCompanyRow);
+    const southRows = (!regionFilter || regionFilter === 'PHÍA NAM')
+      ? state.companies.filter((c) => c.region === 'PHÍA NAM').map(buildCompanyRow)
+      : [];
     const totalSouth = sumReportRows(southRows, 'TỔNG PHÍA NAM', 'region-total');
+
+    // Khi xem theo Miền (REGION_ADMIN), nếu chỉ tiêu theo Thương hiệu chưa tách riêng theo Miền thì đồng bộ tổng chỉ tiêu từ tổng các Công ty trong Miền
+    if (regionFilter) {
+      const regTotal = regionFilter === 'PHÍA BẮC' ? totalNorth : totalSouth;
+      if (!totalBrands.tBuyKhd && regTotal.tBuyKhd) {
+        totalBrands.tBuyKhd = regTotal.tBuyKhd;
+        totalBrands.tBuyGdtd = regTotal.tBuyGdtd;
+        totalBrands.tBuyKhqt = regTotal.tBuyKhqt;
+      }
+      if (!totalBrands.tSellXhd && regTotal.tSellXhd) {
+        totalBrands.tSellXhd = regTotal.tSellXhd;
+        totalBrands.tSellKhd = regTotal.tSellKhd;
+        totalBrands.tSellGdtd = regTotal.tSellGdtd;
+        totalBrands.tSellKhqt = regTotal.tSellKhqt;
+      }
+    }
 
     return { brandRows, totalBrands, northRows, totalNorth, southRows, totalSouth };
   }
@@ -963,7 +991,7 @@
     return row;
   }
 
-  function computeAnnualTables(state, year, companyIdOrNull) {
+  function computeAnnualTables(state, year, companyIdOrNull, regionFilter) {
     const brands = state.masterData.brands || ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
 
     if (companyIdOrNull) {
@@ -1024,36 +1052,50 @@
       };
     }
 
-    // Group level: Top = 5 brands (with modelRows), Bottom = North (10) & South (11)
-    const planNorth = state.companies.filter((c) => c.region === 'PHÍA BẮC').map((c) => {
-      const direct = computePlanRow(state, year, c.name, `${c.id}:ALL`, 'company');
-      const hasDirect = direct.buy.some((v) => v > 0) || direct.sell.some((v) => v > 0);
-      if (hasDirect) return direct;
-      const bRows = brands.map((b) => buildAnnualBrandWithModelsPlan(state, year, c.id, b));
-      const summed = sumAnnualRows(bRows, c.name, 'company');
-      summed.scopeKey = `${c.id}:ALL`;
-      return summed;
-    });
+    // Group / Region level: Top = 5 brands (with modelRows), Bottom = North (10) &/or South (11)
+    const scopedCompanies = regionFilter
+      ? state.companies.filter((c) => c.region === regionFilter)
+      : state.companies;
+    const scopedCoIds = new Set(scopedCompanies.map((c) => c.id));
+    const scopedLeads = regionFilter
+      ? state.leads.filter((l) => scopedCoIds.has(l.companyId))
+      : state.leads;
+
+    const planNorth = (!regionFilter || regionFilter === 'PHÍA BẮC')
+      ? state.companies.filter((c) => c.region === 'PHÍA BẮC').map((c) => {
+          const direct = computePlanRow(state, year, c.name, `${c.id}:ALL`, 'company');
+          const hasDirect = direct.buy.some((v) => v > 0) || direct.sell.some((v) => v > 0);
+          if (hasDirect) return direct;
+          const bRows = brands.map((b) => buildAnnualBrandWithModelsPlan(state, year, c.id, b));
+          const summed = sumAnnualRows(bRows, c.name, 'company');
+          summed.scopeKey = `${c.id}:ALL`;
+          return summed;
+        })
+      : [];
     const planTotalNorth = sumAnnualRows(planNorth, 'TỔNG PHÍA BẮC', 'region-total');
 
-    const planSouth = state.companies.filter((c) => c.region === 'PHÍA NAM').map((c) => {
-      const direct = computePlanRow(state, year, c.name, `${c.id}:ALL`, 'company');
-      const hasDirect = direct.buy.some((v) => v > 0) || direct.sell.some((v) => v > 0);
-      if (hasDirect) return direct;
-      const bRows = brands.map((b) => buildAnnualBrandWithModelsPlan(state, year, c.id, b));
-      const summed = sumAnnualRows(bRows, c.name, 'company');
-      summed.scopeKey = `${c.id}:ALL`;
-      return summed;
-    });
+    const planSouth = (!regionFilter || regionFilter === 'PHÍA NAM')
+      ? state.companies.filter((c) => c.region === 'PHÍA NAM').map((c) => {
+          const direct = computePlanRow(state, year, c.name, `${c.id}:ALL`, 'company');
+          const hasDirect = direct.buy.some((v) => v > 0) || direct.sell.some((v) => v > 0);
+          if (hasDirect) return direct;
+          const bRows = brands.map((b) => buildAnnualBrandWithModelsPlan(state, year, c.id, b));
+          const summed = sumAnnualRows(bRows, c.name, 'company');
+          summed.scopeKey = `${c.id}:ALL`;
+          return summed;
+        })
+      : [];
     const planTotalSouth = sumAnnualRows(planSouth, 'TỔNG PHÍA NAM', 'region-total');
 
     const planBrands = brands.map((b) => {
-      const row = buildAnnualBrandWithModelsPlan(state, year, 'GROUP', b);
+      const row = !regionFilter
+        ? buildAnnualBrandWithModelsPlan(state, year, 'GROUP', b)
+        : buildAnnualBrandWithModelsPlan(state, year, regionFilter === 'PHÍA BẮC' ? 'REGION_NORTH' : 'REGION_SOUTH', b);
       const hasDirect = row.buy.some((v) => v > 0) || row.sell.some((v) => v > 0);
       if (!hasDirect) {
-        const cRows = state.companies.map((c) => buildAnnualBrandWithModelsPlan(state, year, c.id, b));
+        const cRows = scopedCompanies.map((c) => buildAnnualBrandWithModelsPlan(state, year, c.id, b));
         const summed = sumAnnualRows(cRows, b, 'brand');
-        summed.scopeKey = `GROUP:${b}`;
+        summed.scopeKey = `${regionFilter ? (regionFilter === 'PHÍA BẮC' ? 'REGION_NORTH' : 'REGION_SOUTH') : 'GROUP'}:${b}`;
         summed.brand = b;
         summed.modelRows = row.modelRows.map((mr, mIdx) => {
           const modelSum = sumAnnualRows(cRows.map((cr) => cr.modelRows[mIdx]), mr.label, 'model');
@@ -1066,19 +1108,23 @@
     });
     const planTotalBrands = sumAnnualRows(planBrands, 'TỔNG', 'subtotal');
 
-    const actualBrands = brands.map((b) => buildAnnualBrandWithModelsActual(state.leads, year, 'GROUP', b));
+    const actualBrands = brands.map((b) => buildAnnualBrandWithModelsActual(scopedLeads, year, regionFilter ? 'REGION' : 'GROUP', b));
     const actualTotalBrands = sumAnnualRows(actualBrands, 'TỔNG', 'subtotal');
 
-    const actualNorth = state.companies.filter((c) => c.region === 'PHÍA BẮC').map((c) => {
-      const cLeads = state.leads.filter((l) => l.companyId === c.id);
-      return computeActualAnnualRow(cLeads, year, c.name, `${c.id}:ALL`, 'company');
-    });
+    const actualNorth = (!regionFilter || regionFilter === 'PHÍA BẮC')
+      ? state.companies.filter((c) => c.region === 'PHÍA BẮC').map((c) => {
+          const cLeads = state.leads.filter((l) => l.companyId === c.id);
+          return computeActualAnnualRow(cLeads, year, c.name, `${c.id}:ALL`, 'company');
+        })
+      : [];
     const actualTotalNorth = sumAnnualRows(actualNorth, 'TỔNG PHÍA BẮC', 'region-total');
 
-    const actualSouth = state.companies.filter((c) => c.region === 'PHÍA NAM').map((c) => {
-      const cLeads = state.leads.filter((l) => l.companyId === c.id);
-      return computeActualAnnualRow(cLeads, year, c.name, `${c.id}:ALL`, 'company');
-    });
+    const actualSouth = (!regionFilter || regionFilter === 'PHÍA NAM')
+      ? state.companies.filter((c) => c.region === 'PHÍA NAM').map((c) => {
+          const cLeads = state.leads.filter((l) => l.companyId === c.id);
+          return computeActualAnnualRow(cLeads, year, c.name, `${c.id}:ALL`, 'company');
+        })
+      : [];
     const actualTotalSouth = sumAnnualRows(actualSouth, 'TỔNG PHÍA NAM', 'region-total');
 
     return {
@@ -1175,11 +1221,11 @@
     return { cars, count: cars.length, totalCapital };
   }
 
-  function computeDashboardAllMonths(state, year, isAdmin, companyId) {
+  function computeDashboardAllMonths(state, year, isAdmin, companyId, regionFilter) {
     const monthly = [];
     for (let m = 1; m <= 12; m++) {
       monthly.push(isAdmin
-        ? computeGroupReport(state, year, m, 31)
+        ? computeGroupReport(state, year, m, 31, regionFilter)
         : computeCompanyReport(state, companyId, year, m, 31));
     }
 
@@ -1210,7 +1256,7 @@
     const prevMonthly = [];
     for (let m = 1; m <= 12; m++) {
       prevMonthly.push(isAdmin
-        ? computeGroupReport(state, year - 1, m, 31)
+        ? computeGroupReport(state, year - 1, m, 31, regionFilter)
         : computeCompanyReport(state, companyId, year - 1, m, 31));
     }
     const prevBrandByIdx = (bIdx) => sumReportRows(prevMonthly.map((p) => p.brandRows[bIdx]), '', 'brand');
@@ -1221,7 +1267,7 @@
     );
 
     // Apply full-year Kế hoạch (annualPlans) to tBuyKhd / tSellXhd when available
-    const annPlan = computeAnnualTables(state, year, isAdmin ? null : companyId).plan;
+    const annPlan = computeAnnualTables(state, year, isAdmin ? null : companyId, regionFilter).plan;
     const sumArr = (arr) => (arr || []).reduce((s, x) => s + Number(x || 0), 0);
     brandRows.forEach((br, idx) => {
       const pRow = annPlan.brandRows[idx];
@@ -1259,8 +1305,8 @@
     const totalNorth = sumFieldList(northRows, 'TỔNG PHÍA BẮC', 'region-total');
     const totalSouth = sumFieldList(southRows, 'TỔNG PHÍA NAM', 'region-total');
     const totalBrands = mergeRowAcrossYear((m) => m.totalBrands, prevTotal);
-    const pTotB = sumArr(annPlan.totalBrands?.buy);
-    const pTotS = sumArr(annPlan.totalBrands?.sell);
+    const pTotB = sumArr(annPlan.totalBrands?.buy) || (regionFilter === 'PHÍA BẮC' ? sumArr(annPlan.totalNorth?.buy) : (regionFilter === 'PHÍA NAM' ? sumArr(annPlan.totalSouth?.buy) : 0));
+    const pTotS = sumArr(annPlan.totalBrands?.sell) || (regionFilter === 'PHÍA BẮC' ? sumArr(annPlan.totalNorth?.sell) : (regionFilter === 'PHÍA NAM' ? sumArr(annPlan.totalSouth?.sell) : 0));
     if (pTotB > 0) totalBrands.tBuyKhd = pTotB;
     if (pTotS > 0) totalBrands.tSellXhd = pTotS;
 

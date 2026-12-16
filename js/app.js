@@ -96,10 +96,17 @@
     return window.AppStore.getCurrentUser();
   }
 
+  function getRegionFilterForUser(user) {
+    if (!user || user.role !== 'REGION_ADMIN') return null;
+    if (user.companyId === 'REGION_NORTH') return 'PHÍA BẮC';
+    if (user.companyId === 'REGION_SOUTH') return 'PHÍA NAM';
+    return null;
+  }
+
   function getActiveCompany(state) {
     const user = getCurrentUser();
     if (!user) return null;
-    if (user.role === 'ADMIN') {
+    if (user.role === 'ADMIN' || user.role === 'REGION_ADMIN') {
       if (!ui.adminActingCompanyId) return null;
       return state.companies.find((c) => c.id === ui.adminActingCompanyId) || null;
     }
@@ -107,20 +114,37 @@
   }
 
   function isAdminActingAsCompany(user) {
-    return Boolean(user && user.role === 'ADMIN' && ui.adminActingCompanyId);
+    return Boolean(user && (user.role === 'ADMIN' || user.role === 'REGION_ADMIN') && ui.adminActingCompanyId);
   }
 
   function getScopedLeads(state) {
     const user = getCurrentUser();
     if (!user) return [];
-    if (user.role === 'ADMIN' && ui.adminActingCompanyId) {
+    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN') && ui.adminActingCompanyId) {
       return window.Analytics.filterLeads(state.leads, {
         companyId: ui.adminActingCompanyId,
         month: ui.filters.month
       });
     }
+    if (user.role === 'REGION_ADMIN') {
+      const regionCompanies = window.AppStore.getRegionCompaniesForUser(user);
+      const allowedIds = new Set(regionCompanies.map((c) => c.id));
+      const regionLeads = state.leads.filter((l) => allowedIds.has(l.companyId));
+      return window.Analytics.filterLeads(regionLeads, {
+        companyId: (ui.filters.companyId && ui.filters.companyId !== 'ALL' && allowedIds.has(ui.filters.companyId)) ? ui.filters.companyId : 'ALL',
+        month: ui.filters.month
+      });
+    }
+    if (user.role === 'COMPANY_SUB') {
+      // STRICT TVBH ISOLATION: chỉ thấy & sửa đúng khách hàng do chính tài khoản TVBH đó nhập
+      const ownLeads = state.leads.filter((l) => l.companyId === user.companyId && window.AppStore.isLeadOwnedByUser(l, user));
+      return window.Analytics.filterLeads(ownLeads, {
+        companyId: user.companyId,
+        month: ui.filters.month
+      });
+    }
     if (user.role !== 'ADMIN') {
-      // STRICT ISOLATION: Company Admin / Main / Sub only sees leads of their own provincial company
+      // STRICT ISOLATION: Company Admin / Main sees all leads of their own provincial company
       return window.Analytics.filterLeads(state.leads, {
         companyId: user.companyId,
         month: ui.filters.month
@@ -148,12 +172,16 @@
     const prevLogin = loginComp.value;
     const prevReg = regComp.value;
 
+    const regionOptsHtml = `
+      <option value="REGION_NORTH">🗺 MIỀN BẮC (10 Công ty Phía Bắc)</option>
+      <option value="REGION_SOUTH">🗺 MIỀN NAM (11 Công ty Phía Nam)</option>
+    `;
     const compListHtml = state.companies.map((c) =>
       `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)} (${esc(c.region)})</option>`
     ).join('');
 
-    loginComp.innerHTML = `<option value="ADMIN">👑 Quản trị Tập đoàn (Admin)</option>${compListHtml}`;
-    regComp.innerHTML = `<option value="">-- Chọn 1 trong 21 Công ty tỉnh thành --</option>${compListHtml}`;
+    loginComp.innerHTML = `<option value="ADMIN">👑 Quản trị Tập đoàn (Admin)</option>${regionOptsHtml}${compListHtml}`;
+    regComp.innerHTML = `<option value="">-- Chọn Miền hoặc 1 trong 21 Công ty tỉnh thành --</option>${regionOptsHtml}${compListHtml}`;
 
     if (prevLogin) loginComp.value = prevLogin;
     if (prevReg) regComp.value = prevReg;
@@ -179,34 +207,45 @@
 
     const actingAsCompany = isAdminActingAsCompany(user);
 
-    if ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !actingAsCompany) {
+    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !actingAsCompany) {
       const isGlobalAdmin = user.role === 'ADMIN';
+      const isRegionAdmin = user.role === 'REGION_ADMIN';
+      const regionCompanies = isRegionAdmin ? window.AppStore.getRegionCompaniesForUser(user) : [];
+      const regionLabel = user.companyId === 'REGION_NORTH' ? 'MIỀN BẮC (10 CÔNG TY)' : 'MIỀN NAM (11 CÔNG TY)';
       const allowedTabs = isGlobalAdmin
         ? ['dashboard', 'report', 'targets', 'profit', 'ledger', 'users', 'settings']
-        : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger'];
+        : isRegionAdmin
+          ? ['dashboard', 'report', 'profit', 'ledger']
+          : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger'];
       if (!allowedTabs.includes(ui.adminTab)) ui.adminTab = 'dashboard';
 
       sidebar.classList.add('portal-admin');
       sidebar.classList.remove('portal-user');
-      const co = !isGlobalAdmin ? getActiveCompany(state) : null;
+      const co = (!isGlobalAdmin && !isRegionAdmin) ? getActiveCompany(state) : null;
       if (isGlobalAdmin) {
         portalLabel.textContent = '';
         portalLabel.style.display = 'none';
+      } else if (isRegionAdmin) {
+        portalLabel.style.display = '';
+        portalLabel.textContent = `QUẢN TRỊ ${regionLabel}`;
       } else {
         portalLabel.style.display = '';
         portalLabel.textContent = `${co ? co.name : user.companyName} · QUẢN TRỊ CTY`;
       }
 
+      const switchableCos = isGlobalAdmin ? state.companies : (isRegionAdmin ? regionCompanies : []);
       const compSwitchOpts = ['<option value="">-- Vào giao diện Công ty --</option>']
-        .concat(state.companies.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`))
+        .concat(switchableCos.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`))
         .join('');
       const initials = isGlobalAdmin
         ? 'AD'
-        : (String(user.fullName || 'QC').split(/\s+/).slice(-2).map((w) => w[0] || '').join('').toUpperCase() || 'QC');
+        : isRegionAdmin
+          ? (user.companyId === 'REGION_NORTH' ? 'MB' : 'MN')
+          : (String(user.fullName || 'QC').split(/\s+/).slice(-2).map((w) => w[0] || '').join('').toUpperCase() || 'QC');
       profileCard.innerHTML = `
-        ${isGlobalAdmin ? `
+        ${(isGlobalAdmin || isRegionAdmin) ? `
           <div class="sidebar-switcher">
-            <label for="admin-act-company">Thao tác tại Công ty</label>
+            <label for="admin-act-company">Thao tác tại Công ty${isRegionAdmin ? ' trong Miền' : ''}</label>
             <select id="admin-act-company">${compSwitchOpts}</select>
           </div>
         ` : ''}
@@ -221,7 +260,7 @@
 
       const pendingUsers = (state.users || []).filter((u) => u.status === 'pending').length;
       const pendingSync = state.leads.filter((l) => l.syncStatus === 'pending').length;
-      const coLeadsCount = !isGlobalAdmin && co ? state.leads.filter((l) => l.companyId === co.id).length : 0;
+      const coLeadsCount = (!isGlobalAdmin && !isRegionAdmin && co) ? state.leads.filter((l) => l.companyId === co.id).length : 0;
 
       nav.innerHTML = `
         <div class="nav-group-label">Điều hành</div>
@@ -231,12 +270,14 @@
         <button class="nav-item ${ui.adminTab === 'report' ? 'active' : ''}" data-admin-tab="report">
           ${SVG_ICONS.report}<span>Báo cáo (25 cột)</span>
         </button>
-        <button class="nav-item ${ui.adminTab === 'targets' ? 'active' : ''}" data-admin-tab="targets">
-          ${SVG_ICONS.targets}<span>Chỉ tiêu${isGlobalAdmin ? '' : ' (Cty)'}</span>
-        </button>
+        ${!isRegionAdmin ? `
+          <button class="nav-item ${ui.adminTab === 'targets' ? 'active' : ''}" data-admin-tab="targets">
+            ${SVG_ICONS.targets}<span>Chỉ tiêu${isGlobalAdmin ? '' : ' (Cty)'}</span>
+          </button>
+        ` : ''}
 
-        <div class="nav-group-label">${isGlobalAdmin ? 'Tài chính &amp; Chứng từ' : 'Nghiệp vụ &amp; Tài chính'}</div>
-        ${!isGlobalAdmin ? `
+        <div class="nav-group-label">${(isGlobalAdmin || isRegionAdmin) ? 'Tài chính &amp; Chứng từ' : 'Nghiệp vụ &amp; Tài chính'}</div>
+        ${(!isGlobalAdmin && !isRegionAdmin) ? `
           <button class="nav-item ${ui.adminTab === 'entry' ? 'active' : ''}" data-admin-tab="entry">
             ${SVG_ICONS.entry}<span>Nhập thông tin KH</span>
             <span class="nav-pill">${coLeadsCount}</span>
@@ -261,41 +302,42 @@
         ` : ''}
       `;
 
-      const compOpts = ['<option value="ALL">Toàn Tập Đoàn (21 Công ty)</option>'];
-      state.companies.forEach((c) => {
+      const filterCos = isGlobalAdmin ? state.companies : regionCompanies;
+      const compOpts = [isGlobalAdmin ? '<option value="ALL">Toàn Tập Đoàn (21 Công ty)</option>' : `<option value="ALL">Toàn ${esc(regionLabel)}</option>`];
+      filterCos.forEach((c) => {
         compOpts.push(`<option value="${esc(c.id)}" ${ui.filters.companyId === c.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`);
       });
 
-      const showCompFilter = isGlobalAdmin && (ui.adminTab === 'profit' || ui.adminTab === 'ledger');
+      const showCompFilter = (isGlobalAdmin || isRegionAdmin) && (ui.adminTab === 'profit' || ui.adminTab === 'ledger');
       const showMonthFilter = ui.adminTab === 'profit' || ui.adminTab === 'ledger';
       filtersEl.innerHTML = `
-        ${!isGlobalAdmin && co ? `<span class="badge badge-blue" style="padding:6px 10px">🔒 ${esc(co.name)}</span>` : ''}
+        ${isRegionAdmin ? `<span class="badge badge-blue" style="padding:6px 10px">🗺 ${esc(regionLabel)}</span>` : (!isGlobalAdmin && co ? `<span class="badge badge-blue" style="padding:6px 10px">🔒 ${esc(co.name)}</span>` : '')}
         ${showCompFilter ? `<select id="top-filter-company">${compOpts.join('')}</select>` : ''}
         ${showMonthFilter ? `<select id="top-filter-month">${monthOpts.join('')}</select>` : ''}
         ${renderReportDateControls(user)}
-        ${!isGlobalAdmin && ui.adminTab === 'entry' ? '<button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>' : ''}
+        ${(!isGlobalAdmin && !isRegionAdmin && ui.adminTab === 'entry') ? '<button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>' : ''}
         ${isGlobalAdmin ? '<button class="btn btn-primary" id="btn-pull-master">↓ Kéo Sheet Tổng</button>' : ''}
       `;
 
-      const coName = co ? co.name : '';
+      const coName = isRegionAdmin ? regionLabel : (co ? co.name : '');
       const titles = {
         dashboard: isGlobalAdmin
           ? ['Dashboard Quản trị xe Du lịch Đã Qua Sử Dụng', 'Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho toàn quốc']
-          : [`Dashboard Quản trị — ${coName}`, `Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho riêng của ${coName}`],
+          : [`Dashboard Quản trị — ${coName}`, `Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho của ${coName}`],
         entry: [`Nhập thông tin Khách hàng — ${coName}`, `Showroom quản lý: ${co ? co.showrooms.join(', ') : ''} · Dữ liệu cô lập theo đơn vị`],
         report: isGlobalAdmin
           ? ['BÁO CÁO TỔNG HỢP XE DU LỊCH ĐÃ QUA SỬ DỤNG - KHỐI BÁN LẺ', 'Thống kê theo Thương hiệu/Dòng xe và 21 Công ty tỉnh thành']
-          : [`Báo cáo Đơn vị — ${coName}`, `Dữ liệu cô lập hoàn toàn · Chỉ hiển thị số liệu của ${coName}`],
+          : [`Báo cáo Tổng hợp — ${coName}`, `Dữ liệu cô lập hoàn toàn · Chỉ hiển thị số liệu của ${coName}`],
         targets: isGlobalAdmin
           ? ['Giao & Cập nhật Chỉ tiêu Mua - Bán theo Showroom', 'Chọn Công ty, Showroom, Tháng và nhập số lượng theo từng Dòng xe · Tự động đổ về Báo cáo Kế hoạch năm']
           : [`Nhập Chỉ tiêu Mua - Bán theo Showroom — ${coName}`, 'Chỉ được nhập và lưu chỉ tiêu cho các Showroom thuộc công ty mình quản lý'],
         profit: isGlobalAdmin
           ? ['Báo cáo Lợi nhuận gộp', 'Đối chiếu Giá bán XHĐ - Giá mua vào - Chi phí tân trang (Xe mua ngoài)']
-          : [`Báo cáo Lợi nhuận gộp — ${coName}`, `Đối chiếu Giá bán XHĐ - Giá mua vào - Chi phí tân trang riêng của ${coName}`],
+          : [`Báo cáo Lợi nhuận gộp — ${coName}`, `Đối chiếu Giá bán XHĐ - Giá mua vào - Chi phí tân trang của ${coName}`],
         ledger: isGlobalAdmin
           ? ['Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng', 'Chi tiết chứng từ Thu mua vào & Bán ra toàn hệ thống']
-          : [`Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng — ${coName}`, `Chi tiết chứng từ Thu mua vào & Bán ra riêng của ${coName}`],
-        users: ['Quản lý & Phê duyệt Tài khoản (21 Công ty)', 'Phê duyệt yêu cầu đăng ký @thaco.com.vn · Phân quyền Tài khoản'],
+          : [`Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng — ${coName}`, `Chi tiết chứng từ Thu mua vào & Bán ra của ${coName}`],
+        users: ['Quản lý & Phê duyệt Tài khoản (21 Công ty & Miền)', 'Phê duyệt yêu cầu đăng ký @thaco.com.vn · Phân quyền Tài khoản'],
         settings: ['Cấu hình 1 Google Sheet Tổng & 21 Công ty', 'Toàn bộ 21 công ty khi ấn Lưu đều đổ dữ liệu về 1 link Sheet Tổng duy nhất']
       };
       document.getElementById('page-title').textContent = titles[ui.adminTab][0];
@@ -307,17 +349,19 @@
       const isMain = actingAsCompany || user.role === 'COMPANY_MAIN';
       if (!isMain) ui.companyTab = 'entry'; // COMPANY_SUB strictly locked to data entry only
 
+      const actingSwitchCos = user.role === 'REGION_ADMIN' ? window.AppStore.getRegionCompaniesForUser(user) : state.companies;
+      const backPortalText = user.role === 'REGION_ADMIN' ? '← Quay lại Cổng Miền' : '← Quay lại Cổng Admin';
       portalLabel.style.display = '';
       portalLabel.textContent = actingAsCompany
-        ? `ADMIN → ${co.name}`
+        ? `${user.role === 'REGION_ADMIN' ? 'MIỀN' : 'ADMIN'} → ${co.name}`
         : (isMain ? co.name : `${co.name} · TVBH`);
 
       const adminSwitchBackHtml = actingAsCompany ? `
-        <button type="button" class="btn btn-sm" id="btn-back-admin" style="margin-bottom:8px;width:100%;background:var(--thaco-red);color:#fff">← Quay lại Cổng Admin</button>
+        <button type="button" class="btn btn-sm" id="btn-back-admin" style="margin-bottom:8px;width:100%;background:var(--thaco-red);color:#fff">${backPortalText}</button>
         <div class="sidebar-switcher">
           <label for="admin-act-company">Đổi Công ty đang thao tác</label>
           <select id="admin-act-company">
-            ${state.companies.map((c) => `<option value="${esc(c.id)}" ${c.id === co.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
+            ${actingSwitchCos.map((c) => `<option value="${esc(c.id)}" ${c.id === co.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
           </select>
         </div>
       ` : '';
@@ -377,9 +421,9 @@
   function renderReportDateControls(user) {
     if (!user) return '';
     const acting = isAdminActingAsCompany(user);
-    const isDash = ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
+    const isDash = ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
                    ((user.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'dashboard');
-    const isRpt = ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'report') ||
+    const isRpt = ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'report') ||
                   ((user.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'report');
     if (!isDash && !isRpt) return '';
 
@@ -658,8 +702,8 @@
     `;
   }
 
-  // ---------- EXECUTIVE DASHBOARD (ADMIN & COMPANY) ----------
-  function renderDashboardView(state, isAdmin) {
+  // ---------- EXECUTIVE DASHBOARD (ADMIN, REGION & COMPANY) ----------
+  function renderDashboardView(state, isAdmin, regionFilter) {
     const year = ui.reportDate.year;
     const isDashAll = ui.dashboardMonth === 'ALL';
     const month = isDashAll ? 12 : Number(ui.dashboardMonth);
@@ -669,11 +713,16 @@
     let brandRows, totalRow, northRows = [], totalNorth = null, southRows = [], totalSouth = null;
     let showroomRows = [], totalShowrooms = null, activeCo = null;
     let dashLeads = state.leads;
+    const isGroupOrRegion = isAdmin || Boolean(regionFilter);
 
-    if (isAdmin) {
+    if (isGroupOrRegion) {
+      if (regionFilter) {
+        const regCoIds = new Set(state.companies.filter((c) => c.region === regionFilter).map((c) => c.id));
+        dashLeads = state.leads.filter((l) => regCoIds.has(l.companyId));
+      }
       const grp = isDashAll
-        ? window.Analytics.computeDashboardAllMonths(state, year, true, null)
-        : window.Analytics.computeGroupReport(state, year, month, day);
+        ? window.Analytics.computeDashboardAllMonths(state, year, true, null, regionFilter || null)
+        : window.Analytics.computeGroupReport(state, year, month, day, regionFilter || null);
       brandRows = grp.brandRows;
       totalRow = grp.totalBrands;
       northRows = grp.northRows;
@@ -843,14 +892,18 @@
       </section>
 
       ${(() => {
-        const unitRows = isAdmin ? [...northRows, ...southRows] : showroomRows;
+        const unitRows = isGroupOrRegion ? [...northRows, ...southRows] : showroomRows;
         const unitChartTitle = isAdmin
           ? `Biểu đồ Thực hiện theo 21 Công ty Tỉnh thành (${curLabelShort} vs ${prevLabelShort})`
-          : `Biểu đồ Thực hiện theo Showroom — ${activeCo ? activeCo.name : ''} (${curLabelShort} vs ${prevLabelShort})`;
+          : regionFilter
+            ? `Biểu đồ Thực hiện các Công ty ${regionFilter} (${curLabelShort} vs ${prevLabelShort})`
+            : `Biểu đồ Thực hiện theo Showroom — ${activeCo ? activeCo.name : ''} (${curLabelShort} vs ${prevLabelShort})`;
         const unitTableTitle = isAdmin
           ? 'Bảng tổng hợp 21 Công ty Tỉnh thành (Phía Bắc & Phía Nam)'
-          : `Bảng tổng hợp theo từng Showroom (${showroomRows.length} Showroom)`;
-        const unitColLabel = isAdmin ? 'Công ty' : 'Showroom';
+          : regionFilter
+            ? `Bảng tổng hợp các Công ty ${regionFilter} (${unitRows.length} Công ty)`
+            : `Bảng tổng hợp theo từng Showroom (${showroomRows.length} Showroom)`;
+        const unitColLabel = isGroupOrRegion ? 'Công ty' : 'Showroom';
         const rowHtml = (c) => `
           <tr>
             <td><strong>${esc(c.label)}</strong></td>
@@ -877,7 +930,7 @@
           curSellXhd: Number(totalNorth?.curSellXhd || 0) + Number(totalSouth?.curSellXhd || 0),
           tonKho: Number(totalNorth?.tonKho || 0) + Number(totalSouth?.tonKho || 0),
           internalYear: Number(totalNorth?.internalYear || 0) + Number(totalSouth?.internalYear || 0)
-        } : totalShowrooms;
+        } : (regionFilter ? (regionFilter === 'PHÍA BẮC' ? totalNorth : totalSouth) : totalShowrooms);
 
         return `
           <div class="panel">
@@ -910,14 +963,18 @@
                   </tr>
                 </thead>
                 <tbody>
-                  ${isAdmin ? `
-                    <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA BẮC (10 CÔNG TY)</td></tr>
-                    ${northRows.map(rowHtml).join('')}
-                    ${totalNorth ? subRowHtml(totalNorth, false) : ''}
-                    <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA NAM (11 CÔNG TY)</td></tr>
-                    ${southRows.map(rowHtml).join('')}
-                    ${totalSouth ? subRowHtml(totalSouth, false) : ''}
-                    ${grandAll ? subRowHtml(grandAll, true) : ''}
+                  ${isGroupOrRegion ? `
+                    ${northRows.length ? `
+                      <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA BẮC (${northRows.length} CÔNG TY)</td></tr>
+                      ${northRows.map(rowHtml).join('')}
+                      ${totalNorth ? subRowHtml(totalNorth, !isAdmin) : ''}
+                    ` : ''}
+                    ${southRows.length ? `
+                      <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA NAM (${southRows.length} CÔNG TY)</td></tr>
+                      ${southRows.map(rowHtml).join('')}
+                      ${totalSouth ? subRowHtml(totalSouth, !isAdmin) : ''}
+                    ` : ''}
+                    ${isAdmin && grandAll ? subRowHtml(grandAll, true) : ''}
                   ` : `
                     ${showroomRows.length ? showroomRows.map(rowHtml).join('') : '<tr><td colspan="5" class="empty-state">Chưa có dữ liệu Showroom.</td></tr>'}
                     ${totalShowrooms ? subRowHtml(totalShowrooms, true) : ''}
@@ -1169,14 +1226,16 @@
   // ---------- 25-COLUMN REPORT VIEWS ----------
   function renderAdminReportView(state, user) {
     const isGlobalAdmin = !user || user.role === 'ADMIN';
+    const regionFilter = getRegionFilterForUser(user);
+    const regionTitle = regionFilter ? (regionFilter === 'PHÍA BẮC' ? 'MIỀN BẮC (10 CÔNG TY)' : 'MIỀN NAM (11 CÔNG TY)') : 'TOÀN TẬP ĐOÀN';
     const { year, month, day } = ui.reportDate;
     let contentHtml = '';
 
     if (ui.reportSubTab === 'realtime') {
-      const grp = window.Analytics.computeGroupReport(state, year, month, day);
+      const grp = window.Analytics.computeGroupReport(state, year, month, day, regionFilter);
       contentHtml = `
         <div class="section-heading">
-          <span>THỐNG KÊ THEO THƯƠNG HIỆU / DÒNG XE &amp; 21 CÔNG TY TỈNH THÀNH (Bấm ▸ để mở rộng dòng xe)</span>
+          <span>THỐNG KÊ THEO THƯƠNG HIỆU / DÒNG XE &amp; ${regionFilter ? esc(regionTitle) : '21 CÔNG TY TỈNH THÀNH'} (Bấm ▸ để mở rộng dòng xe)</span>
         </div>
         <div class="exec-table-wrap">
           <table class="exec-table">
@@ -1184,17 +1243,15 @@
             <tbody>
               ${renderBrandRows25WithExpand(grp.brandRows, isGlobalAdmin)}
               ${render25ColRow(grp.totalBrands, false)}
-              ${grp.northRows.map((r) => render25ColRow(r, isGlobalAdmin)).join('')}
-              ${render25ColRow(grp.totalNorth, false)}
-              ${grp.southRows.map((r) => render25ColRow(r, isGlobalAdmin)).join('')}
-              ${render25ColRow(grp.totalSouth, false)}
+              ${grp.northRows.length ? `${grp.northRows.map((r) => render25ColRow(r, isGlobalAdmin)).join('')}${render25ColRow(grp.totalNorth, false)}` : ''}
+              ${grp.southRows.length ? `${grp.southRows.map((r) => render25ColRow(r, isGlobalAdmin)).join('')}${render25ColRow(grp.totalSouth, false)}` : ''}
             </tbody>
           </table>
         </div>
       `;
     } else if (ui.reportSubTab === 'plan2027' || ui.reportSubTab === 'plan') {
       const planYear = ui.reportSubTab === 'plan2027' ? 2027 : 2026;
-      const ann = window.Analytics.computeAnnualTables(state, planYear, null);
+      const ann = window.Analytics.computeAnnualTables(state, planYear, null, regionFilter);
       const defaultUrl = planYear === 2026
         ? 'https://docs.google.com/spreadsheets/d/1IjQTNgEOMbpwbz070WH1NQ78DcOoRLlgNw_hW1FSyNs/edit'
         : '';
@@ -1210,18 +1267,18 @@
             <button type="button" class="btn btn-sm btn-primary" id="btn-pull-plan-year" data-plan-pull-year="${planYear}">↓ Kéo Kế hoạch ${planYear} về App</button>
           </div>
         ` : ''}
-        ${renderAnnualTable(`KẾ HOẠCH ${planYear} — TOÀN TẬP ĐOÀN`, 'annual-banner-plan', ann.plan, true, isGlobalAdmin, planYear)}
+        ${renderAnnualTable(`KẾ HOẠCH ${planYear} — ${regionTitle}`, 'annual-banner-plan', ann.plan, true, isGlobalAdmin, planYear)}
       `;
     } else {
       const targetY = ui.reportSubTab === 'actual2027'
         ? 2027
         : (ui.reportSubTab === 'actual2025' ? 2025 : 2026);
-      const ann = window.Analytics.computeAnnualTables(state, targetY, null);
+      const ann = window.Analytics.computeAnnualTables(state, targetY, null, regionFilter);
       contentHtml = `
         <div style="margin-bottom:10px;font-size:12.5px;color:#003a70;font-weight:600">
           ✓ Quy tắc quét tự động năm ${targetY}: Mua vào (BOOKING + Ngày ký HĐ mua) · Bán ra (Xe mua ngoài + có Ngày XHĐ).
         </div>
-        ${renderAnnualTable(`THỰC HIỆN ${targetY} — TOÀN TẬP ĐOÀN (XE MUA NGOÀI & ĐÃ XHĐ)`, 'annual-banner-actual', ann.actual, true, false, targetY)}
+        ${renderAnnualTable(`THỰC HIỆN ${targetY} — ${regionTitle} (XE MUA NGOÀI & ĐÃ XHĐ)`, 'annual-banner-actual', ann.actual, true, false, targetY)}
       `;
     }
 
@@ -1229,7 +1286,7 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">BÁO CÁO TỔNG HỢP XE DU LỊCH ĐÃ QUA SỬ DỤNG — KHỐI BÁN LẺ</h2>
+            <h2 class="panel-title">BÁO CÁO TỔNG HỢP XE DU LỊCH ĐÃ QUA SỬ DỤNG — ${regionFilter ? esc(regionTitle) : 'KHỐI BÁN LẺ'}</h2>
             <p class="muted">Gồm Real-time 25 cột (${year}), Kế hoạch &amp; Thực hiện 2027, Kế hoạch &amp; Thực hiện 2026 và Thực hiện 2025</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1584,12 +1641,16 @@
     });
     const pendingCount = scopedLeads.filter((l) => l.syncStatus === 'pending').length;
 
+    const curUser = getCurrentUser();
+    const isSub = curUser && curUser.role === 'COMPANY_SUB';
     return `
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Danh sách Khách hàng của ${esc(co.name)} (${filtered.length} hồ sơ)</h2>
-            <p class="muted">Chỉ hiển thị khách hàng &amp; Showroom thuộc quyền quản lý của ${esc(co.name)}. Khi ấn Lưu sẽ đổ về Sheet Tổng.</p>
+            <h2 class="panel-title">${isSub ? `Khách hàng của bạn (${esc(curUser.fullName)})` : `Danh sách Khách hàng của ${esc(co.name)}`} (${filtered.length} hồ sơ)</h2>
+            <p class="muted">${isSub
+              ? `Tài khoản TVBH chỉ hiển thị và cho phép chỉnh sửa khách hàng do chính tài khoản của bạn nhập tại ${esc(co.name)}.`
+              : `Hiển thị &amp; cho phép chỉnh sửa toàn bộ khách hàng thuộc quyền quản lý của ${esc(co.name)}. Khi ấn Lưu sẽ tự động đồng bộ.`}</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${pendingCount > 0 ? `<button class="btn btn-success" id="btn-push-company-pending">⬆ Đẩy ${pendingCount} hồ sơ chờ lên Sheet Tổng</button>` : ''}
@@ -2248,6 +2309,10 @@
       const l = state.leads.find((x) => x.id === leadId && x.companyId === co.id);
       if (!l) return;
       const curUser = getCurrentUser();
+      if (curUser && curUser.role === 'COMPANY_SUB' && !window.AppStore.isLeadOwnedByUser(l, curUser)) {
+        toast('Tài khoản TVBH chỉ được phép chỉnh sửa khách hàng do chính mình nhập.', 'error');
+        return;
+      }
       document.getElementById('lead-dialog-title').textContent = `Cập nhật Khách hàng · ${l.id}`;
       delBtn.hidden = curUser && curUser.role === 'COMPANY_SUB';
       document.getElementById('f-id').value = l.id;
@@ -2302,9 +2367,11 @@
       document.getElementById('f-new-statusLast').value = n.statusLast || '';
       document.getElementById('f-new-note').value = n.note || '';
     } else {
+      const curUser = getCurrentUser();
       document.getElementById('lead-dialog-title').textContent = `Nhập thông tin Khách hàng — ${co.name}`;
       delBtn.hidden = true;
       document.getElementById('f-id').value = '';
+      document.getElementById('f-tvbh').value = (curUser && curUser.role === 'COMPANY_SUB') ? (curUser.fullName || '') : '';
       document.getElementById('f-firstContactDate').value = new Date().toISOString().slice(0, 10);
       document.getElementById('f-customerType').value = md.customerTypes[0];
       populateModelSelect('', 'f-sell-model', '');
@@ -2427,9 +2494,10 @@
                   <td><strong>${esc(u.companyName)}</strong></td>
                   <td>
                     <select data-approve-role="${esc(u.id)}" style="padding:5px 8px;font-size:12.5px">
-                      <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>Tài khoản chính (Xem toàn bộ Cty)</option>
-                      <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>Tài khoản phụ (Chỉ nhập liệu KH)</option>
+                      <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>Tài khoản chính (Xem &amp; sửa toàn bộ Cty)</option>
+                      <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>Tài khoản TVBH (Chỉ xem &amp; sửa KH của mình)</option>
                       <option value="COMPANY_ADMIN" ${u.role === 'COMPANY_ADMIN' ? 'selected' : ''}>Quản trị Công ty (Dashboard/BC/LN gộp + Nhập Chỉ tiêu Cty)</option>
+                      <option value="REGION_ADMIN" ${u.role === 'REGION_ADMIN' ? 'selected' : ''}>Quản trị Miền (Quản lý Miền Bắc / Miền Nam)</option>
                     </select>
                   </td>
                   <td style="white-space:nowrap">${esc(String(u.createdAt || '').slice(0, 16).replace('T', ' '))}</td>
@@ -2468,17 +2536,20 @@
               <input type="text" id="au-pwd" required placeholder="VD: Thaco@26" />
             </label>
             <label>
-              <span>Công ty tỉnh thành *</span>
+              <span>Miền / Công ty tỉnh thành *</span>
               <select id="au-company" required>
+                <option value="REGION_NORTH">🗺 MIỀN BẮC (10 Công ty Phía Bắc)</option>
+                <option value="REGION_SOUTH">🗺 MIỀN NAM (11 Công ty Phía Nam)</option>
                 ${state.companies.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
               </select>
             </label>
             <label style="grid-column:span 2">
               <span>Loại tài khoản *</span>
               <select id="au-role" required>
-                <option value="COMPANY_MAIN">Tài khoản chính — Xem toàn bộ dữ liệu &amp; các tab của Công ty</option>
-                <option value="COMPANY_SUB">Tài khoản phụ — Chỉ nhập liệu thông tin khách hàng</option>
+                <option value="COMPANY_MAIN">Tài khoản chính — Xem &amp; sửa toàn bộ khách hàng &amp; các tab của Công ty</option>
+                <option value="COMPANY_SUB">Tài khoản TVBH — Chỉ xem &amp; chỉnh sửa khách hàng do chính mình nhập</option>
                 <option value="COMPANY_ADMIN">Quản trị Công ty — Xem Dashboard/Báo cáo/LN gộp &amp; Nhập Chỉ tiêu Cty mình</option>
+                <option value="REGION_ADMIN">Quản trị Miền — Quản lý toàn bộ 10 Cty Miền Bắc hoặc 11 Cty Miền Nam</option>
               </select>
             </label>
             <div style="grid-column:span 2;display:flex;align-items:flex-end;justify-content:flex-end">
@@ -2508,11 +2579,13 @@
               ${activeUsers.map((u) => {
                 const roleBadge = u.role === 'ADMIN'
                   ? '<span class="badge badge-red">QUẢN TRỊ CHÍNH</span>'
-                  : u.role === 'COMPANY_ADMIN'
-                    ? '<span class="badge badge-blue">Quản trị Công ty</span>'
-                    : u.role === 'COMPANY_MAIN'
-                      ? '<span class="badge badge-green">Tài khoản chính</span>'
-                      : '<span class="badge badge-amber">Tài khoản phụ (Nhập liệu)</span>';
+                  : u.role === 'REGION_ADMIN'
+                    ? '<span class="badge badge-blue">Quản trị Miền</span>'
+                    : u.role === 'COMPANY_ADMIN'
+                      ? '<span class="badge badge-blue">Quản trị Công ty</span>'
+                      : u.role === 'COMPANY_MAIN'
+                        ? '<span class="badge badge-green">Tài khoản chính</span>'
+                        : '<span class="badge badge-amber">TVBH (Chỉ KH của mình)</span>';
                 const stBadge = u.status === 'approved'
                   ? '<span class="badge badge-green">Đang hoạt động</span>'
                   : u.status === 'locked'
@@ -2531,8 +2604,9 @@
                         ${u.role !== 'ADMIN' ? `
                           <select data-change-role="${esc(u.id)}" style="padding:4px 7px;font-size:12px">
                             <option value="COMPANY_MAIN" ${u.role === 'COMPANY_MAIN' ? 'selected' : ''}>TK Chính</option>
-                            <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>TK Phụ</option>
+                            <option value="COMPANY_SUB" ${u.role === 'COMPANY_SUB' ? 'selected' : ''}>TVBH</option>
                             <option value="COMPANY_ADMIN" ${u.role === 'COMPANY_ADMIN' ? 'selected' : ''}>Quản trị Cty</option>
+                            <option value="REGION_ADMIN" ${u.role === 'REGION_ADMIN' ? 'selected' : ''}>Quản trị Miền</option>
                           </select>
                           <button class="btn btn-sm btn-secondary" data-toggle-lock="${esc(u.id)}">${u.status === 'locked' ? '🔓 Mở khóa' : '🔒 Khóa'}</button>
                           <button class="btn btn-sm btn-danger-ghost" data-del-user="${esc(u.id)}">Xóa</button>
@@ -2571,13 +2645,15 @@
     const scopedLeads = getScopedLeads(state);
     const root = document.getElementById('view-root');
 
-    if ((user.role === 'ADMIN' || user.role === 'COMPANY_ADMIN') && !isAdminActingAsCompany(user)) {
+    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN') && !isAdminActingAsCompany(user)) {
       const isGlobalAdmin = user.role === 'ADMIN';
-      const co = !isGlobalAdmin ? getActiveCompany(state) : null;
-      if (ui.adminTab === 'dashboard') root.innerHTML = renderDashboardView(state, isGlobalAdmin);
-      else if (!isGlobalAdmin && ui.adminTab === 'entry') root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
-      else if (ui.adminTab === 'report') root.innerHTML = isGlobalAdmin ? renderAdminReportView(state, user) : renderCompanyReportView(state, co);
-      else if (ui.adminTab === 'targets') root.innerHTML = renderTargetsView(state, user);
+      const isRegionAdmin = user.role === 'REGION_ADMIN';
+      const regionFilter = getRegionFilterForUser(user);
+      const co = (!isGlobalAdmin && !isRegionAdmin) ? getActiveCompany(state) : null;
+      if (ui.adminTab === 'dashboard') root.innerHTML = renderDashboardView(state, isGlobalAdmin, regionFilter);
+      else if (!isGlobalAdmin && !isRegionAdmin && ui.adminTab === 'entry') root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
+      else if (ui.adminTab === 'report') root.innerHTML = (isGlobalAdmin || isRegionAdmin) ? renderAdminReportView(state, user) : renderCompanyReportView(state, co);
+      else if (!isRegionAdmin && ui.adminTab === 'targets') root.innerHTML = renderTargetsView(state, user);
       else if (ui.adminTab === 'profit') root.innerHTML = renderAdminProfitView(state, scopedLeads);
       else if (ui.adminTab === 'ledger') root.innerHTML = renderAdminLedgerView(state, scopedLeads);
       else if (isGlobalAdmin && ui.adminTab === 'users') root.innerHTML = renderAdminUsersView(state);
@@ -2585,7 +2661,7 @@
         root.innerHTML = renderAdminSettingsView(state);
         loadGasPreview();
       } else {
-        root.innerHTML = renderDashboardView(state, isGlobalAdmin);
+        root.innerHTML = renderDashboardView(state, isGlobalAdmin, regionFilter);
       }
     } else {
       const co = getActiveCompany(state);
@@ -2664,7 +2740,7 @@
       const val = e.target.value;
       const u = getCurrentUser();
       const acting = isAdminActingAsCompany(u);
-      const isDash = (u && (u.role === 'ADMIN' || u.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
+      const isDash = (u && (u.role === 'ADMIN' || u.role === 'REGION_ADMIN' || u.role === 'COMPANY_ADMIN') && !acting && ui.adminTab === 'dashboard') ||
                      (u && (u.role === 'COMPANY_MAIN' || acting) && ui.companyTab === 'dashboard');
       if (isDash) {
         ui.dashboardMonth = val === 'ALL' ? 'ALL' : Number(val);
@@ -3166,9 +3242,11 @@
         const u = (state.users || []).find((x) => x.id === sel.dataset.changeRole);
         if (!u) return;
         const nextRole = sel.value;
-        const label = nextRole === 'COMPANY_ADMIN'
-          ? 'Quản trị Công ty'
-          : (nextRole === 'COMPANY_MAIN' ? 'Tài khoản chính' : 'Tài khoản phụ');
+        const label = nextRole === 'REGION_ADMIN'
+          ? 'Quản trị Miền'
+          : nextRole === 'COMPANY_ADMIN'
+            ? 'Quản trị Công ty'
+            : (nextRole === 'COMPANY_MAIN' ? 'Tài khoản chính' : 'TVBH');
         try {
           await window.AppStore.updateUserByAdmin(u.id, { role: nextRole });
           toast(`Đã chuyển ${u.email} sang vai trò ${label}.`, 'success');

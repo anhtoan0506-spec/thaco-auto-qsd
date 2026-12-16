@@ -11,6 +11,15 @@ import {
 } from './_db.js';
 
 const KV_KEYS = ['config', 'companies', 'targets', 'annualPlans', 'showroomPlans', 'syncLogs', 'auditLogs'];
+const REGION_COMPANY_IDS = {
+  REGION_NORTH: ['CO-01', 'CO-02', 'CO-03', 'CO-04', 'CO-05', 'CO-06', 'CO-07', 'CO-08', 'CO-09', 'CO-10'],
+  REGION_SOUTH: ['CO-11', 'CO-12', 'CO-13', 'CO-14', 'CO-15', 'CO-16', 'CO-17', 'CO-18', 'CO-19', 'CO-20', 'CO-21']
+};
+
+function getRegionIdsForUser(user) {
+  if (!user || user.role !== 'REGION_ADMIN') return null;
+  return REGION_COMPANY_IDS[user.companyId] || [];
+}
 
 export async function GET(request) {
   try {
@@ -21,6 +30,9 @@ export async function GET(request) {
 
     const sql = getSql();
     const isAdmin = user.role === 'ADMIN';
+    const isRegion = user.role === 'REGION_ADMIN';
+    const isSub = user.role === 'COMPANY_SUB';
+    const regionIds = getRegionIdsForUser(user);
     const url = new URL(request.url);
     const mode = url.searchParams.get('mode') || 'meta';
 
@@ -28,9 +40,25 @@ export async function GET(request) {
     if (mode === 'leads') {
       const limit = Math.max(1, Math.min(1500, Number(url.searchParams.get('limit')) || 1500));
       const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
-      const leadRows = isAdmin
-        ? await sql`SELECT data FROM app_leads ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`
-        : await sql`SELECT data FROM app_leads WHERE company_id = ${user.companyId} ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`;
+      let leadRows;
+      if (isAdmin) {
+        leadRows = await sql`SELECT data FROM app_leads ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`;
+      } else if (isRegion) {
+        leadRows = await sql`SELECT data FROM app_leads WHERE company_id = ANY(${regionIds}::text[]) ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`;
+      } else if (isSub) {
+        leadRows = await sql`
+          SELECT data FROM app_leads
+          WHERE company_id = ${user.companyId}
+            AND (
+              data->>'createdByUserId' = ${user.id}
+              OR LOWER(COALESCE(data->>'createdByEmail', '')) = LOWER(${user.email})
+              OR LOWER(TRIM(COALESCE(data->>'tvbh', ''))) = LOWER(TRIM(${user.fullName}))
+            )
+          ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}
+        `;
+      } else {
+        leadRows = await sql`SELECT data FROM app_leads WHERE company_id = ${user.companyId} ORDER BY id ASC LIMIT ${limit} OFFSET ${offset}`;
+      }
       return jsonRes({
         ok: true,
         authenticated: true,
@@ -41,11 +69,25 @@ export async function GET(request) {
     }
 
     // Chế độ meta (mặc định): trả về user + cấu hình + kế hoạch + tổng số hồ sơ (~120KB, phản hồi < 200ms)
+    const countQuery = isAdmin
+      ? sql`SELECT COUNT(*)::int AS cnt FROM app_leads`
+      : isRegion
+        ? sql`SELECT COUNT(*)::int AS cnt FROM app_leads WHERE company_id = ANY(${regionIds}::text[])`
+        : isSub
+          ? sql`
+              SELECT COUNT(*)::int AS cnt FROM app_leads
+              WHERE company_id = ${user.companyId}
+                AND (
+                  data->>'createdByUserId' = ${user.id}
+                  OR LOWER(COALESCE(data->>'createdByEmail', '')) = LOWER(${user.email})
+                  OR LOWER(TRIM(COALESCE(data->>'tvbh', ''))) = LOWER(TRIM(${user.fullName}))
+                )
+            `
+          : sql`SELECT COUNT(*)::int AS cnt FROM app_leads WHERE company_id = ${user.companyId}`;
+
     const [kvRows, countRows, userRows] = await Promise.all([
       sql`SELECT key, value FROM app_kv`,
-      isAdmin
-        ? sql`SELECT COUNT(*)::int AS cnt FROM app_leads`
-        : sql`SELECT COUNT(*)::int AS cnt FROM app_leads WHERE company_id = ${user.companyId}`,
+      countQuery,
       isAdmin
         ? sql`SELECT id, email, full_name, role, company_id, company_name, status, created_at FROM app_users ORDER BY created_at ASC`
         : Promise.resolve([])
@@ -99,6 +141,9 @@ export async function POST(request) {
     await ensureSchema();
     const sql = getSql();
     const isAdmin = user.role === 'ADMIN';
+    const isRegion = user.role === 'REGION_ADMIN';
+    const isSub = user.role === 'COMPANY_SUB';
+    const regionIds = getRegionIdsForUser(user);
     const action = String(body?.action || '').trim();
 
     if (action === 'save_meta') {
@@ -119,13 +164,38 @@ export async function POST(request) {
       const leads = Array.isArray(body.leads) ? body.leads : [];
       if (!leads.length) return jsonRes({ ok: true, count: 0 });
 
-      // Lọc cách ly công ty ở tầng server nếu không phải Admin
-      const validLeads = leads.filter((l) => {
+      // Lọc cách ly công ty / miền / TVBH ở tầng server
+      let validLeads = leads.filter((l) => {
         if (!l || !l.id) return false;
-        if (!isAdmin && l.companyId !== user.companyId) return false;
-        return true;
+        if (isAdmin) return true;
+        if (isRegion) return regionIds.includes(l.companyId);
+        return l.companyId === user.companyId;
       });
       if (!validLeads.length) return jsonRes({ ok: true, count: 0 });
+
+      // Nếu là TVBH (COMPANY_SUB): chỉ cho phép thêm mới hoặc sửa đúng hồ sơ do chính mình sở hữu
+      if (isSub) {
+        const ids = validLeads.map((l) => String(l.id));
+        const existingRows = await sql`SELECT id, data FROM app_leads WHERE id = ANY(${ids}::text[])`;
+        const existMap = new Map(existingRows.map((r) => [r.id, r.data]));
+        const uEmail = String(user.email || '').toLowerCase();
+        const uName = String(user.fullName || '').trim().toLowerCase();
+        validLeads = validLeads.filter((l) => {
+          const ex = existMap.get(String(l.id));
+          if (!ex) return true; // Hồ sơ mới
+          const ownerId = ex.createdByUserId === user.id;
+          const ownerEmail = String(ex.createdByEmail || '').toLowerCase() === uEmail;
+          const ownerTvbh = uName && String(ex.tvbh || '').trim().toLowerCase() === uName;
+          return ownerId || ownerEmail || ownerTvbh;
+        }).map((l) => ({
+          ...l,
+          createdByUserId: l.createdByUserId || user.id,
+          createdByEmail: l.createdByEmail || user.email
+        }));
+        if (!validLeads.length) {
+          return jsonRes({ ok: false, error: 'Tài khoản TVBH chỉ được phép chỉnh sửa khách hàng do chính mình nhập.' }, 403);
+        }
+      }
 
       // Bulk upsert bằng jsonb_to_recordset (nhanh gấp 50 lần so với lặp từng dòng)
       const records = validLeads.map((l) => ({
@@ -158,6 +228,8 @@ export async function POST(request) {
 
       if (isAdmin) {
         await sql`DELETE FROM app_leads WHERE id = ANY(${ids}::text[])`;
+      } else if (isRegion) {
+        await sql`DELETE FROM app_leads WHERE id = ANY(${ids}::text[]) AND company_id = ANY(${regionIds}::text[])`;
       } else {
         await sql`DELETE FROM app_leads WHERE id = ANY(${ids}::text[]) AND company_id = ${user.companyId}`;
       }

@@ -88,10 +88,10 @@ export async function POST(request) {
       }
       if (u.role !== 'ADMIN') {
         if (!selectedCompanyId || selectedCompanyId === 'ADMIN') {
-          return jsonRes({ ok: false, error: 'Vui lòng chọn đúng Công ty tỉnh thành của tài khoản bạn.' }, 400);
+          return jsonRes({ ok: false, error: 'Vui lòng chọn đúng Miền hoặc Công ty tỉnh thành của tài khoản bạn.' }, 400);
         }
         if (u.company_id !== selectedCompanyId) {
-          return jsonRes({ ok: false, error: `Tài khoản này thuộc ${u.company_name}, không được phép đăng nhập vào công ty khác.` }, 403);
+          return jsonRes({ ok: false, error: `Tài khoản này thuộc ${u.company_name}, không được phép đăng nhập vào đơn vị khác.` }, 403);
         }
       }
 
@@ -139,7 +139,7 @@ export async function POST(request) {
         }, 409);
       }
 
-      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN'];
+      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
       const role = allowedRoles.includes(body.requestedRole) ? body.requestedRole : 'COMPANY_SUB';
       const hashed = hashPasswordServer(password);
       const id = 'USR-' + String(Date.now()).slice(-6);
@@ -193,16 +193,16 @@ export async function POST(request) {
       const exists = await sql`SELECT id FROM app_users WHERE LOWER(email) = ${email} LIMIT 1`;
       if (exists.length) return jsonRes({ ok: false, error: 'Email này đã tồn tại trong hệ thống.' }, 409);
 
-      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN'];
-      const role = allowedRoles.includes(body.role) ? body.role : 'COMPANY_SUB';
+      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
+      const normRole = allowedRoles.includes(body.role) ? body.role : 'COMPANY_SUB';
       const hashed = hashPasswordServer(password);
       const id = 'USR-' + String(Date.now()).slice(-6);
       const inserted = await sql`
         INSERT INTO app_users (id, email, password_hash, password_salt, hash_algo, full_name, role, company_id, company_name, status)
-        VALUES (${id}, ${email}, ${hashed.hash}, ${hashed.salt}, ${hashed.algo}, ${fullName}, ${role}, ${companyId}, ${companyName}, 'approved')
+        VALUES (${id}, ${email}, ${hashed.hash}, ${hashed.salt}, ${hashed.algo}, ${fullName}, ${normRole}, ${companyId}, ${companyName}, 'approved')
         RETURNING *
       `;
-      await recordServerAudit('USER_CREATED', `Admin cấp tài khoản ${email} (${role} · ${companyName})`, actor.email);
+      await recordServerAudit('USER_CREATED', `Admin cấp tài khoản ${email} (${normRole} · ${companyName})`, actor.email);
       return jsonRes({ ok: true, user: toPublicUser(inserted[0]) });
     }
 

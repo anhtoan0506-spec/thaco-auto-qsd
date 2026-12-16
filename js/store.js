@@ -251,6 +251,27 @@
     'SR TDM': 'SR THỦ DẦU MỘT'
   };
 
+  const REGION_META = {
+    REGION_NORTH: { id: 'REGION_NORTH', name: 'MIỀN BẮC (10 CÔNG TY)', region: 'PHÍA BẮC' },
+    REGION_SOUTH: { id: 'REGION_SOUTH', name: 'MIỀN NAM (11 CÔNG TY)', region: 'PHÍA NAM' }
+  };
+
+  function isLeadOwnedByUser(lead, user) {
+    if (!lead || !user) return false;
+    if (lead.createdByUserId && lead.createdByUserId === user.id) return true;
+    if (lead.createdByEmail && lead.createdByEmail.toLowerCase() === String(user.email || '').toLowerCase()) return true;
+    const tvbhNorm = String(lead.tvbh || '').normalize('NFC').trim().toUpperCase().replace(/\s+/g, ' ');
+    const nameNorm = String(user.fullName || '').normalize('NFC').trim().toUpperCase().replace(/\s+/g, ' ');
+    return Boolean(tvbhNorm && nameNorm && tvbhNorm === nameNorm);
+  }
+
+  function getRegionCompanies(companies, user) {
+    if (!user || user.role !== 'REGION_ADMIN') return [];
+    const meta = REGION_META[user.companyId];
+    if (!meta) return [];
+    return (companies || []).filter((c) => c.region === meta.region);
+  }
+
   function normalizeShowroomName(rawShowroom) {
     const clean = String(rawShowroom || '').normalize('NFC').trim().replace(/\s+/g, ' ');
     if (!clean) return '';
@@ -716,6 +737,11 @@
       return () => listeners.delete(fn);
     },
     resolveReportGroup,
+    isLeadOwnedByUser,
+    REGION_META,
+    getRegionCompaniesForUser(user) {
+      return getRegionCompanies(state.companies, user);
+    },
 
     updateMasterConfig(patch) {
       state.config = { ...state.config, ...patch };
@@ -960,6 +986,7 @@
     },
 
     addLead(payload) {
+      const actor = this.getCurrentUser();
       const company = state.companies.find((c) => c.id === payload.companyId);
       if (!company) throw new Error('Công ty không hợp lệ.');
 
@@ -973,6 +1000,8 @@
         id: nextLeadId(company.id),
         companyId: company.id,
         companyName: company.name,
+        createdByUserId: actor?.id || '',
+        createdByEmail: actor?.email || '',
         sellUsed: {
           ...(payload.sellUsed || {}),
           reportGroup: resolveReportGroup(payload.sellUsed?.model)
@@ -994,12 +1023,29 @@
     },
 
     updateLead(id, patch) {
+      const actor = this.getCurrentUser();
       const idx = state.leads.findIndex((l) => l.id === id);
       if (idx === -1) return null;
       const current = state.leads[idx];
+      if (actor) {
+        if (actor.role === 'COMPANY_SUB' && !isLeadOwnedByUser(current, actor)) {
+          throw new Error('Tài khoản TVBH chỉ được quyền chỉnh sửa khách hàng do chính mình nhập.');
+        }
+        if ((actor.role === 'COMPANY_MAIN' || actor.role === 'COMPANY_ADMIN' || actor.role === 'COMPANY_SUB') && current.companyId !== actor.companyId) {
+          throw new Error('Không được phép chỉnh sửa khách hàng thuộc Công ty khác.');
+        }
+        if (actor.role === 'REGION_ADMIN') {
+          const allowedIds = new Set(getRegionCompanies(state.companies, actor).map((c) => c.id));
+          if (!allowedIds.has(current.companyId)) {
+            throw new Error('Không được phép chỉnh sửa khách hàng ngoài Miền quản lý.');
+          }
+        }
+      }
       const updated = {
         ...current,
         ...patch,
+        createdByUserId: current.createdByUserId || actor?.id || '',
+        createdByEmail: current.createdByEmail || actor?.email || '',
         sellUsed: {
           ...current.sellUsed,
           ...(patch.sellUsed || {}),
@@ -1029,7 +1075,12 @@
         throw new Error('Tài khoản phụ (TVBH) không có quyền xóa hồ sơ khách hàng.');
       }
       const target = state.leads.find((l) => l.id === id);
-      if (actor && actor.role !== 'ADMIN' && target && target.companyId !== actor.companyId) {
+      if (actor && actor.role === 'REGION_ADMIN' && target) {
+        const allowedIds = new Set(getRegionCompanies(state.companies, actor).map((c) => c.id));
+        if (!allowedIds.has(target.companyId)) {
+          throw new Error('Không được phép xóa hồ sơ ngoài Miền quản lý.');
+        }
+      } else if (actor && actor.role !== 'ADMIN' && actor.role !== 'REGION_ADMIN' && target && target.companyId !== actor.companyId) {
         throw new Error('Không được phép xóa hồ sơ thuộc Công ty khác.');
       }
       state.leads = state.leads.filter((l) => l.id !== id);
@@ -1298,18 +1349,22 @@
     },
 
     async registerAccount({ email, password, fullName, companyId, requestedRole }) {
+      const resolveUnit = (cid) => {
+        if (REGION_META[cid]) return { id: cid, name: REGION_META[cid].name };
+        return state.companies.find((c) => c.id === cid) || null;
+      };
       if (IS_CLOUD_MODE) {
         const { email: normEmail, password: normPwd } = validateCredentials(email, password);
         validateStrongPassword(normPwd);
-        const co = state.companies.find((c) => c.id === companyId);
-        if (!co) throw new Error('Vui lòng chọn 1 trong 21 Công ty tỉnh thành.');
+        const unit = resolveUnit(companyId);
+        if (!unit) throw new Error('Vui lòng chọn Miền hoặc Công ty tỉnh thành.');
         const res = await cloudApi('/api/auth', {
           action: 'register',
           email: normEmail,
           password: normPwd,
           fullName: String(fullName || '').trim(),
-          companyId: co.id,
-          companyName: co.name,
+          companyId: unit.id,
+          companyName: unit.name,
           requestedRole
         });
         return res.user;
@@ -1319,8 +1374,8 @@
       validateStrongPassword(normPwd);
       const name = String(fullName || '').trim();
       if (!name) throw new Error('Vui lòng nhập họ và tên người dùng.');
-      const co = state.companies.find((c) => c.id === companyId);
-      if (!co) throw new Error('Vui lòng chọn 1 trong 21 Công ty tỉnh thành.');
+      const unit = resolveUnit(companyId);
+      if (!unit) throw new Error('Vui lòng chọn Miền hoặc 1 trong 21 Công ty tỉnh thành.');
 
       const exists = (state.users || []).find((u) => u.email.toLowerCase() === normEmail);
       if (exists) {
@@ -1330,7 +1385,7 @@
         throw new Error('Email @thaco.com.vn này đã tồn tại trong hệ thống.');
       }
 
-      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN'];
+      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
       const role = allowedRoles.includes(requestedRole) ? requestedRole : 'COMPANY_SUB';
       const hashed = await hashPasswordPBKDF2(normPwd);
       const newUser = {
@@ -1341,30 +1396,34 @@
         hashAlgo: hashed.algo,
         fullName: name,
         role,
-        companyId: co.id,
-        companyName: co.name,
+        companyId: unit.id,
+        companyName: unit.name,
         status: 'pending',
         createdAt: new Date().toISOString()
       };
       state.users.push(newUser);
-      recordAudit('USER_REGISTERED', `Đăng ký tài khoản mới chờ duyệt (${role} · ${co.name})`, normEmail);
+      recordAudit('USER_REGISTERED', `Đăng ký tài khoản mới chờ duyệt (${role} · ${unit.name})`, normEmail);
       saveState();
       return newUser;
     },
 
     async createApprovedUserByAdmin({ email, password, fullName, companyId, role }) {
+      const resolveUnit = (cid) => {
+        if (REGION_META[cid]) return { id: cid, name: REGION_META[cid].name };
+        return state.companies.find((c) => c.id === cid) || null;
+      };
       if (IS_CLOUD_MODE) {
         const { email: normEmail, password: normPwd } = validateCredentials(email, password);
         validateStrongPassword(normPwd);
-        const co = state.companies.find((c) => c.id === companyId);
-        if (!co) throw new Error('Vui lòng chọn Công ty tỉnh thành.');
+        const unit = resolveUnit(companyId);
+        if (!unit) throw new Error('Vui lòng chọn Miền hoặc Công ty tỉnh thành.');
         const res = await cloudApi('/api/auth', {
           action: 'admin_create_user',
           email: normEmail,
           password: normPwd,
           fullName: String(fullName || '').trim(),
-          companyId: co.id,
-          companyName: co.name,
+          companyId: unit.id,
+          companyName: unit.name,
           role
         });
         state.users.push(res.user);
@@ -1383,9 +1442,9 @@
       if ((state.users || []).some((u) => u.email.toLowerCase() === normEmail)) {
         throw new Error('Email này đã tồn tại trong hệ thống.');
       }
-      const co = state.companies.find((c) => c.id === companyId);
-      if (!co) throw new Error('Vui lòng chọn Công ty tỉnh thành.');
-      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN'];
+      const unit = resolveUnit(companyId);
+      if (!unit) throw new Error('Vui lòng chọn Miền hoặc Công ty tỉnh thành.');
+      const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
       const normRole = allowedRoles.includes(role) ? role : 'COMPANY_SUB';
       const hashed = await hashPasswordPBKDF2(normPwd);
       const u = {
@@ -1396,13 +1455,13 @@
         hashAlgo: hashed.algo,
         fullName: name,
         role: normRole,
-        companyId: co.id,
-        companyName: co.name,
+        companyId: unit.id,
+        companyName: unit.name,
         status: 'approved',
         createdAt: new Date().toISOString()
       };
       state.users.push(u);
-      recordAudit('USER_CREATED', `Admin cấp tài khoản ${normEmail} (${normRole} · ${co.name})`, actor.email);
+      recordAudit('USER_CREATED', `Admin cấp tài khoản ${normEmail} (${normRole} · ${unit.name})`, actor.email);
       saveState();
       return u;
     },
