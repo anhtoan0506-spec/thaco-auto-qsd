@@ -248,6 +248,7 @@
         showroom: l.showroom,
         tvbh: l.tvbh,
         customerName: l.customerName,
+        phone: l.phone || '',
         invoiceDate: l.buyUsed?.invoiceDate || '',
         carName: `${l.buyUsed?.brand || ''} ${l.buyUsed?.model || ''} ${l.buyUsed?.year || ''}`.trim(),
         vin: l.buyUsed?.vin || '',
@@ -1207,6 +1208,7 @@
         brand: s.brand || '—',
         model: s.model || '—',
         version: s.version || '—',
+        color: s.color || '',
         year: s.year || '—',
         vin: s.vin || '—',
         buyDate: buyDate || '—',
@@ -1313,6 +1315,65 @@
     return { brandRows, totalBrands, northRows, totalNorth, southRows, totalSouth };
   }
 
+  function computeOverdueCareLeads(leads, todayIso) {
+    const now = new Date();
+    const refIso = todayIso || new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const refYm = parseYMD(refIso);
+    const refMs = refYm ? Date.UTC(refYm.y, refYm.m - 1, refYm.d) : Date.now();
+
+    const calcDays = (isoStr) => {
+      const ym = parseYMD(isoStr);
+      if (!ym) return -1;
+      const ms = Date.UTC(ym.y, ym.m - 1, ym.d);
+      return Math.floor((refMs - ms) / 86400000);
+    };
+
+    const buyOverdue = [];
+    const sellOverdue = [];
+
+    (leads || []).forEach((l) => {
+      const lastDate = l.lastContactDate || l.firstContactDate || '';
+      const days = calcDays(lastDate);
+      if (days <= 10) return;
+
+      const cType = String(l.customerType || '').trim();
+      const s = l.sellUsed || {};
+      const b = l.buyUsed || {};
+
+      const isSellFlow = cType.startsWith('1.') || cType.startsWith('2.') || cType.startsWith('3.') || (!cType && (s.model || s.statusLast));
+      if (isSellFlow) {
+        const stSell = norm(s.statusLast);
+        if (stSell !== 'BOOKING' && stSell !== 'FAIL' && !s.buyDate) {
+          sellOverdue.push({
+            lead: l,
+            days,
+            lastDate,
+            status: s.statusLast || 'Chưa cập nhật',
+            carLabel: [s.brand, s.model, s.year].filter(Boolean).join(' ') || 'Chưa rõ xe'
+          });
+        }
+      }
+
+      const isBuyFlow = cType.startsWith('3.') || cType.startsWith('4.') || (!cType && (b.model || b.statusLast));
+      if (isBuyFlow) {
+        const stBuy = norm(b.statusLast);
+        if (stBuy !== 'BOOKING' && stBuy !== 'FAIL' && !b.invoiceDate && !b.contractDate) {
+          buyOverdue.push({
+            lead: l,
+            days,
+            lastDate,
+            status: b.statusLast || 'Chưa cập nhật',
+            carLabel: [b.brand, b.model, b.year].filter(Boolean).join(' ') || 'Chưa rõ xe'
+          });
+        }
+      }
+    });
+
+    buyOverdue.sort((a, b) => b.days - a.days);
+    sellOverdue.sort((a, b) => b.days - a.days);
+    return { buyOverdue, sellOverdue, refIso };
+  }
+
   window.Analytics = {
     filterLeads,
     computeKpis,
@@ -1325,6 +1386,7 @@
     computeCompanyReport,
     computeGroupReport,
     computeDashboardAllMonths,
-    computeAnnualTables
+    computeAnnualTables,
+    computeOverdueCareLeads
   };
 })();

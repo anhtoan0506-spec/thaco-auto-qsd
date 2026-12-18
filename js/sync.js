@@ -1119,6 +1119,7 @@
             const invIso = toIso(r[42], r[43], yr);
 
             parsedLeads.push({
+              importYear: yr,
               showroom: clean(r[1]),
               tvbh: clean(r[2]),
               firstContactDate: firstIso,
@@ -1218,7 +1219,7 @@
         }
       }
 
-      const leadRes = wantKh ? window.AppStore.mergeImportedCompanyLeads(companyId, parsedLeads) : { added: 0, updated: 0 };
+      const leadRes = wantKh ? window.AppStore.mergeImportedCompanyLeads(companyId, parsedLeads, yearScope) : { added: 0, updated: 0, removed: 0 };
 
       let targetCount = 0;
       if (wantBc) {
@@ -1280,7 +1281,7 @@
 
       const modeLabel = mode === 'BAO_CAO' ? 'Chỉ BÁO CÁO' : (mode === 'DATA_KH' ? 'Chỉ DATA KH' : 'DATA KH + BÁO CÁO');
       const parts = [];
-      if (wantKh) parts.push(`+${leadRes.added} mới, cập nhật ${leadRes.updated} hồ sơ`);
+      if (wantKh) parts.push(`+${leadRes.added} mới, cập nhật ${leadRes.updated}${leadRes.removed ? `, xóa ${leadRes.removed} HS cũ` : ''}`);
       if (wantBc && planYears.length) parts.push(`Kế hoạch ${planYears.join('/')}: ${planBrands} TH, ${planModels} Dòng xe, ${planShowrooms} SR`);
       if (wantBc && targetCount) parts.push(`${targetCount} dòng chỉ tiêu tháng`);
       window.AppStore.addSyncLog({

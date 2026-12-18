@@ -31,7 +31,11 @@
       ledgerMonth: 'ALL',
       ledgerSource: 'ALL',
       ledgerStatus: 'ALL',
-      ledgerModel: 'ALL'
+      ledgerModel: 'ALL',
+      ledgerSearch: '',
+      profitYear: 'ALL',
+      profitMonth: 'ALL',
+      profitSearch: ''
     }
   };
 
@@ -303,7 +307,7 @@
       `;
 
       const filterCos = isGlobalAdmin ? state.companies : regionCompanies;
-      const compOpts = [isGlobalAdmin ? '<option value="ALL">Toàn Tập Đoàn (21 Công ty)</option>' : `<option value="ALL">Toàn ${esc(regionLabel)}</option>`];
+      const compOpts = [isGlobalAdmin ? '<option value="ALL">Tất cả</option>' : `<option value="ALL">Toàn ${esc(regionLabel)}</option>`];
       filterCos.forEach((c) => {
         compOpts.push(`<option value="${esc(c.id)}" ${ui.filters.companyId === c.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`);
       });
@@ -388,13 +392,16 @@
         ${isMain ? `
           <div class="nav-group-label">Điều hành &amp; Kế hoạch</div>
           <button class="nav-item ${ui.companyTab === 'dashboard' ? 'active' : ''}" data-company-tab="dashboard">
-            ${SVG_ICONS.dashboard}<span>Dashboard Đơn vị</span>
+            ${SVG_ICONS.dashboard}<span>Dashboard Quản trị</span>
           </button>
           <button class="nav-item ${ui.companyTab === 'report' ? 'active' : ''}" data-company-tab="report">
             ${SVG_ICONS.report}<span>Báo cáo</span>
           </button>
           <button class="nav-item ${ui.companyTab === 'targets' ? 'active' : ''}" data-company-tab="targets">
             ${SVG_ICONS.targets}<span>Chỉ tiêu</span>
+          </button>
+          <button class="nav-item ${ui.companyTab === 'profit' ? 'active' : ''}" data-company-tab="profit">
+            ${SVG_ICONS.profit}<span>Lợi nhuận gộp</span>
           </button>
         ` : ''}
       `;
@@ -407,9 +414,10 @@
 
       const cTitles = {
         entry: `Nhập thông tin Khách hàng — ${co.name}`,
-        dashboard: `Dashboard Đơn vị — ${co.name}`,
+        dashboard: `Dashboard Quản trị — ${co.name}`,
         report: `Báo cáo Thực hiện — ${co.name}`,
-        targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`
+        targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`,
+        profit: `Báo cáo Lợi nhuận gộp — ${co.name}`
       };
       document.getElementById('page-title').textContent = cTitles[ui.companyTab];
       document.getElementById('page-subtitle').textContent = isMain
@@ -703,6 +711,79 @@
   }
 
   // ---------- EXECUTIVE DASHBOARD (ADMIN, REGION & COMPANY) ----------
+  let lastOverdueCareData = { buyOverdue: [], sellOverdue: [], refIso: '' };
+
+  function renderOverdueCareCardsHtml(leads) {
+    lastOverdueCareData = window.Analytics.computeOverdueCareLeads(leads || []);
+    const { buyOverdue, sellOverdue } = lastOverdueCareData;
+    return `
+      <section class="grid-2-equal" style="margin-bottom:14px">
+        <div class="kpi-card clickable" data-open-overdue="buy" role="button" tabindex="0" style="border-left:4px solid #dc2626;cursor:pointer">
+          <div class="kpi-top">
+            <div class="kpi-label" style="color:#991b1b;font-weight:700">KH MUA XE (quá 10 ngày chưa chăm sóc)</div>
+            <span class="kpi-pill red">${buyOverdue.length ? 'Cần chăm sóc' : 'Ổn định'}</span>
+          </div>
+          <div class="kpi-value" style="color:#dc2626">${fmtNum(buyOverdue.length)} <small>khách hàng</small></div>
+          <div class="kpi-meta">Tính từ ngày tiếp xúc cuối (&gt; 10 ngày) · <strong>Bấm để xem danh sách</strong></div>
+        </div>
+
+        <div class="kpi-card clickable" data-open-overdue="sell" role="button" tabindex="0" style="border-left:4px solid #d97706;cursor:pointer">
+          <div class="kpi-top">
+            <div class="kpi-label" style="color:#92400e;font-weight:700">KH BÁN XE (quá 10 ngày chưa chăm sóc)</div>
+            <span class="kpi-pill amber">${sellOverdue.length ? 'Cần chăm sóc' : 'Ổn định'}</span>
+          </div>
+          <div class="kpi-value accent-amber">${fmtNum(sellOverdue.length)} <small>khách hàng</small></div>
+          <div class="kpi-meta">Tính từ ngày tiếp xúc cuối (&gt; 10 ngày) · <strong>Bấm để xem danh sách</strong></div>
+        </div>
+      </section>
+    `;
+  }
+
+  function openOverdueCareModal(kind) {
+    const isBuy = kind === 'buy';
+    const items = isBuy ? lastOverdueCareData.buyOverdue : lastOverdueCareData.sellOverdue;
+    const titleEl = document.getElementById('overdue-care-title');
+    const subEl = document.getElementById('overdue-care-sub');
+    const tbody = document.getElementById('overdue-care-tbody');
+    if (!tbody) return;
+
+    titleEl.textContent = isBuy
+      ? `KH MUA XE — Quá 10 ngày chưa chăm sóc (${items.length} KH)`
+      : `KH BÁN XE — Quá 10 ngày chưa chăm sóc (${items.length} KH)`;
+    subEl.textContent = `Tính đến ngày ${lastOverdueCareData.refIso || new Date().toISOString().slice(0, 10)} (Ngày hiện tại trừ Ngày tiếp xúc cuối > 10 ngày)`;
+
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Không có khách hàng nào quá 10 ngày chưa chăm sóc.</td></tr>';
+    } else {
+      tbody.innerHTML = items.map((item, idx) => {
+        const l = item.lead;
+        return `
+          <tr class="clickable" data-overdue-edit="${esc(l.id)}">
+            <td>${idx + 1}</td>
+            <td><strong>${esc(l.companyName)}</strong><br><span class="muted">${esc(l.showroom || '—')}</span></td>
+            <td>${esc(l.tvbh || '—')}</td>
+            <td><strong>${esc(l.customerName || '—')}</strong>${l.phone ? `<br><span class="muted">${esc(l.phone)}</span>` : ''}</td>
+            <td>${esc(item.carLabel)}</td>
+            <td>${statusBadge(item.status)}</td>
+            <td style="white-space:nowrap">${esc(l.firstContactDate || '—')}</td>
+            <td style="white-space:nowrap"><strong>${esc(item.lastDate || '—')}</strong></td>
+            <td class="num"><span class="badge badge-red">${item.days} ngày</span></td>
+            <td><button type="button" class="btn btn-sm btn-primary" data-overdue-edit="${esc(l.id)}">Chăm sóc</button></td>
+          </tr>
+        `;
+      }).join('');
+      tbody.querySelectorAll('[data-overdue-edit]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const lid = el.dataset.overdueEdit;
+          document.getElementById('overdue-care-dialog').close();
+          openLeadModal(lid);
+        });
+      });
+    }
+    document.getElementById('overdue-care-dialog').showModal();
+  }
+
   function renderDashboardView(state, isAdmin, regionFilter) {
     const year = ui.reportDate.year;
     const isDashAll = ui.dashboardMonth === 'ALL';
@@ -833,6 +914,8 @@
           <div class="kpi-meta">Lũy kế XHĐ xe nội bộ năm ${year}</div>
         </div>
       </section>
+
+      ${renderOverdueCareCardsHtml(dashLeads)}
 
       <section class="grid-dash-split">
         <div class="panel">
@@ -1656,6 +1739,7 @@
     const curUser = getCurrentUser();
     const isSub = curUser && curUser.role === 'COMPANY_SUB';
     return `
+      ${renderOverdueCareCardsHtml(scopedLeads)}
       <div class="panel">
         <div class="panel-header">
           <div>
@@ -1693,7 +1777,7 @@
               ${filtered.length ? filtered.map((l) => `
                 <tr class="clickable" data-edit-lead="${esc(l.id)}">
                   <td><strong>${esc(l.id)}</strong></td>
-                  <td style="white-space:nowrap">${esc(l.firstContactDate)}</td>
+                  <td style="white-space:nowrap">${esc(l.firstContactDate)}${l.lastContactDate && l.lastContactDate !== l.firstContactDate ? `<br><span class="muted" style="font-size:11px">TX cuối: ${esc(l.lastContactDate)}</span>` : ''}</td>
                   <td><strong>${esc(l.showroom)}</strong><br><span class="muted">${esc(l.tvbh)}</span></td>
                   <td><strong>${esc(l.customerName)}</strong>${l.phone ? `<br><span class="muted">${esc(l.phone)}</span>` : ''}</td>
                   <td>${esc(l.customerType)}</td>
@@ -1717,9 +1801,64 @@
   }
 
   // ---------- ADMIN PORTAL: GROSS PROFIT & LEDGER & SETTINGS ----------
-  function renderAdminProfitView(state, scopedLeads) {
+  function getFilteredProfit(state, scopedLeads) {
     const gp = window.Analytics.computeGrossProfitReport(state.leads, scopedLeads);
+    const yr = ui.filters.profitYear;
+    const mo = ui.filters.profitMonth;
+    const q = String(ui.filters.profitSearch || '').trim().toLowerCase();
+
+    const rows = gp.rows.filter((r) => {
+      if (yr !== 'ALL' && String(r.invoiceDate || '').slice(0, 4) !== yr) return false;
+      if (mo !== 'ALL') {
+        const mMatch = String(r.invoiceDate || '').match(/^\d{4}-(\d{1,2})/);
+        const rm = mMatch ? String(Number(mMatch[1])) : '';
+        if (rm !== mo) return false;
+      }
+      if (q) {
+        const hay = [r.id, r.customerName, r.phone, r.carName, r.vin, r.companyName, r.showroom, r.tvbh].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    let totalRevenue = 0, totalCostOfGoods = 0, totalRefurbish = 0, totalGrossProfit = 0;
+    rows.forEach((r) => {
+      if (r.revenue > 0 && r.hasCostData) {
+        totalRevenue += r.revenue;
+        totalCostOfGoods += r.buyPrice;
+        totalRefurbish += r.refurbishCost;
+        totalGrossProfit += r.grossProfit;
+      }
+    });
+    const avgMargin = totalRevenue > 0 ? ((totalGrossProfit / totalRevenue) * 100) : 0;
+
+    return {
+      rows,
+      summary: {
+        soldCount: rows.length,
+        totalRevenue,
+        totalCostOfGoods,
+        totalRefurbish,
+        totalGrossProfit,
+        avgMargin
+      }
+    };
+  }
+
+  function renderAdminProfitView(state, scopedLeads) {
+    const gp = getFilteredProfit(state, scopedLeads);
     const s = gp.summary;
+
+    const realNow = new Date();
+    const maxYear = Math.max(2027, realNow.getFullYear() + 1);
+    const yearOpts = [`<option value="ALL" ${ui.filters.profitYear === 'ALL' ? 'selected' : ''}>Tất cả năm</option>`];
+    for (let y = maxYear; y >= 2026; y--) {
+      yearOpts.push(`<option value="${y}" ${ui.filters.profitYear === String(y) ? 'selected' : ''}>Năm ${y}</option>`);
+    }
+    const monthOpts = [`<option value="ALL" ${ui.filters.profitMonth === 'ALL' ? 'selected' : ''}>Tất cả tháng</option>`];
+    for (let m = 1; m <= 12; m++) {
+      monthOpts.push(`<option value="${m}" ${ui.filters.profitMonth === String(m) ? 'selected' : ''}>Tháng ${m}</option>`);
+    }
 
     return `
       <section class="kpi-grid">
@@ -1752,6 +1891,11 @@
             <p class="muted">Tự động khớp Giá mua vào &amp; Chi phí theo Số khung (VIN) hoặc giá vốn nhập trực tiếp</p>
           </div>
           <button class="btn btn-sm btn-primary" id="btn-export-profit-csv">⬇ Xuất CSV Lợi nhuận gộp</button>
+        </div>
+        <div class="panel-header" style="background:var(--surface-alt);gap:8px;flex-wrap:wrap">
+          <input type="text" class="search-input" id="profit-search" value="${esc(ui.filters.profitSearch)}" placeholder="Tìm Tên KH, SĐT, Số khung (VIN), Xe, Showroom, TVBH..." style="min-width:240px;flex:1" />
+          <select id="profit-filter-year" style="padding:6px 10px;font-size:12.5px">${yearOpts.join('')}</select>
+          <select id="profit-filter-month" style="padding:6px 10px;font-size:12.5px">${monthOpts.join('')}</select>
         </div>
         <div class="table-wrap">
           <table>
@@ -1832,6 +1976,13 @@
       return true;
     };
 
+    const q = String(ui.filters.ledgerSearch || '').trim().toLowerCase();
+    const matchSearch = (item) => {
+      if (!q) return true;
+      return [item.id, item.customerName, item.phone, item.vin, item.plate, item.carName, item.version, item.companyName, item.showroom, item.tvbh]
+        .join(' ').toLowerCase().includes(q);
+    };
+
     const purchases = raw.purchases.filter((p) => {
       if (yr !== 'ALL' && getYearFromDate(p.date) !== yr) return false;
       if (mo !== 'ALL') {
@@ -1841,6 +1992,7 @@
       if (!matchSource(p)) return false;
       if (!matchStatus(p, false)) return false;
       if (!matchModel(p.carName)) return false;
+      if (!matchSearch(p)) return false;
       return true;
     });
 
@@ -1860,6 +2012,7 @@
       if (!matchSource(s)) return false;
       if (!matchStatus(s, true)) return false;
       if (!matchModel(s.carName)) return false;
+      if (!matchSearch(s)) return false;
       return true;
     });
 
@@ -1922,6 +2075,9 @@
             <button class="btn btn-sm btn-secondary" id="btn-export-buy-ledger">⬇ Xuất Bảng kê Mua</button>
             <button class="btn btn-sm btn-primary" id="btn-export-sell-ledger">⬇ Xuất Bảng kê Bán</button>
           </div>
+        </div>
+        <div class="panel-header" style="background:var(--surface-alt);gap:8px;flex-wrap:wrap">
+          <input type="text" class="search-input" id="ledger-search" value="${esc(ui.filters.ledgerSearch)}" placeholder="Tìm Tên KH, SĐT, Số khung (VIN), Biển số, Mã HS, Xe..." style="min-width:260px;flex:1" />
         </div>
         <div class="tabs">
           <button class="tab-btn ${ui.ledgerSubTab === 'all' ? 'active' : ''}" data-lsub="all">Cả hai bảng kê</button>
@@ -2224,6 +2380,116 @@
     el.value = currentVal || '';
   }
 
+  let modalInventoryMap = new Map();
+
+  function setBuyVehicleFieldsLocked(locked) {
+    ['f-buy-brand', 'f-buy-model', 'f-buy-version', 'f-buy-year', 'f-buy-color'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (el.tagName === 'SELECT') el.disabled = locked;
+      else el.readOnly = locked;
+      el.style.background = locked ? '#f1f5f9' : '';
+    });
+  }
+
+  function populateBuyInventorySelect(companyId, preselectVal) {
+    const state = window.AppStore.getState();
+    const el = document.getElementById('f-buy-inventoryPick');
+    if (!el) return [];
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const coLeads = (state.leads || []).filter((l) => l.companyId === companyId);
+    const inv = window.Analytics.computeInventoryCars(state.leads || [], coLeads, todayIso);
+    modalInventoryMap = new Map();
+    const opts = [
+      '<option value="">-- Chọn xe tồn kho hiện hữu (hoặc chọn Xe khác) --</option>',
+      '<option value="__OTHER__">✏ Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
+    ];
+    if (inv.cars.length) {
+      opts.push(`<optgroup label="Xe đang tồn kho (${inv.cars.length} xe)">`);
+      inv.cars.forEach((c) => {
+        modalInventoryMap.set(c.id, c);
+        const label = [
+          `${c.brand !== '—' ? c.brand : ''} ${c.model !== '—' ? c.model : ''}`.trim() || 'Xe QSD',
+          c.version && c.version !== '—' ? c.version : '',
+          c.year && c.year !== '—' ? `Đời ${c.year}` : '',
+          c.color ? `Màu ${c.color}` : '',
+          c.vin && c.vin !== '—' ? `VIN: ${c.vin}` : '',
+          `${c.daysInStock} ngày`
+        ].filter(Boolean).join(' · ');
+        opts.push(`<option value="${esc(c.id)}">${esc(label)}</option>`);
+      });
+      opts.push('</optgroup>');
+    }
+    el.innerHTML = opts.join('');
+    el.value = preselectVal || '';
+    return inv.cars;
+  }
+
+  function applyBuyInventorySelection(val, clearOnManual = false) {
+    const car = modalInventoryMap.get(val);
+    if (car) {
+      const br = car.brand && car.brand !== '—' ? car.brand : '';
+      const md = car.model && car.model !== '—' ? car.model : '';
+      const ver = car.version && car.version !== '—' ? car.version : '';
+      const yr = car.year && car.year !== '—' ? String(car.year) : '';
+      const clr = car.color || '';
+
+      const brandEl = document.getElementById('f-buy-brand');
+      if (brandEl) brandEl.value = br;
+      populateModelSelect(br, 'f-buy-model', md);
+      populateVersionSelect(br, md, 'f-buy-version', ver);
+
+      const yearEl = document.getElementById('f-buy-year');
+      if (yearEl) {
+        if (yr && !Array.from(yearEl.options).some((o) => o.value === yr)) {
+          yearEl.insertAdjacentHTML('beforeend', `<option value="${esc(yr)}">${esc(yr)}</option>`);
+        }
+        yearEl.value = yr;
+      }
+      const colorEl = document.getElementById('f-buy-color');
+      if (colorEl) colorEl.value = clr;
+
+      const vinEl = document.getElementById('f-buy-vin');
+      if (vinEl && car.vin && car.vin !== '—') vinEl.value = car.vin;
+
+      const costEl = document.getElementById('f-buy-costPrice');
+      const totalCost = (Number(car.buyPrice) || 0) + (Number(car.refurbishCost) || 0);
+      if (costEl && totalCost > 0 && !Number(costEl.value)) costEl.value = totalCost;
+
+      const srcEl = document.getElementById('f-buy-sourceType');
+      if (srcEl) srcEl.value = 'XE MUA NGOÀI';
+
+      setBuyVehicleFieldsLocked(true);
+      return;
+    }
+
+    setBuyVehicleFieldsLocked(false);
+    if (clearOnManual) {
+      const brandEl = document.getElementById('f-buy-brand');
+      if (brandEl) brandEl.value = '';
+      populateModelSelect('', 'f-buy-model', '');
+      populateVersionSelect('', '', 'f-buy-version', '');
+      const yearEl = document.getElementById('f-buy-year');
+      if (yearEl) yearEl.value = '';
+      const colorEl = document.getElementById('f-buy-color');
+      if (colorEl) colorEl.value = '';
+    }
+  }
+
+  function populateTransactionFormSelect(customerType, currentVal) {
+    const isBuyUsedOnly = String(customerType || '').trim().startsWith('4.');
+    const list = isBuyUsedOnly
+      ? ['1. BÁN XE NỘI BỘ', '2. BÁN XE KÝ GỬI', '3. BÁN XE MUA NGOÀI']
+      : ['1. HÌNH THỨC MUA BÁN', '2. HÌNH THỨC KÝ GỬI'];
+    const opts = [{ v: '', t: '-- Chọn hình thức --' }, ...list.map((x) => ({ v: x, t: x }))];
+    if (currentVal && !list.includes(currentVal)) {
+      opts.push({ v: currentVal, t: currentVal });
+    }
+    fillSelect('f-transactionForm', opts);
+    const el = document.getElementById('f-transactionForm');
+    if (el) el.value = currentVal || '';
+  }
+
   function updateVisibleSections() {
     const type = document.getElementById('f-customerType').value;
     document.getElementById('sec-sell-used').hidden = !(type.startsWith('1.') || type.startsWith('2.') || type.startsWith('3.'));
@@ -2299,7 +2565,7 @@
 
     fillSelect('f-showroom', co.showrooms.map((s) => ({ v: s, t: s })));
     fillSelect('f-customerType', md.customerTypes.map((x) => ({ v: x, t: x })));
-    fillSelect('f-transactionForm', [{ v: '', t: '-- Chọn hình thức --' }, ...md.transactionForms.map((x) => ({ v: x, t: x }))]);
+    populateTransactionFormSelect(md.customerTypes[0], '');
     fillSelect('f-channel', [{ v: '', t: '-- Chọn kênh --' }, ...md.channels.map((x) => ({ v: x, t: x }))]);
 
     const brandOpts = [{ v: '', t: '-- Chọn --' }, ...(md.allBrands || md.brands).map((b) => ({ v: b, t: b }))];
@@ -2342,8 +2608,13 @@
       document.getElementById('f-firstContactDate').value = l.firstContactDate || '';
       document.getElementById('f-customerName').value = l.customerName || '';
       document.getElementById('f-phone').value = l.phone || '';
-      document.getElementById('f-customerType').value = l.customerType || md.customerTypes[0];
-      document.getElementById('f-transactionForm').value = l.transactionForm || '';
+      const cType = l.customerType || md.customerTypes[0];
+      const cTypeEl = document.getElementById('f-customerType');
+      if (cType && !Array.from(cTypeEl.options).some((o) => o.value === cType)) {
+        cTypeEl.insertAdjacentHTML('beforeend', `<option value="${esc(cType)}">${esc(cType)}</option>`);
+      }
+      cTypeEl.value = cType;
+      populateTransactionFormSelect(cType, l.transactionForm || '');
       document.getElementById('f-channel').value = l.channel || '';
 
       const s = l.sellUsed || {};
@@ -2366,6 +2637,13 @@
       document.getElementById('f-sell-note').value = s.note || '';
 
       const b = l.buyUsed || {};
+      const invCars = populateBuyInventorySelect(co.id, '');
+      const matchedInv = (b.inventoryLeadId && modalInventoryMap.has(b.inventoryLeadId))
+        ? b.inventoryLeadId
+        : (b.vin ? (invCars.find((c) => c.vin && c.vin.toUpperCase() === b.vin.toUpperCase())?.id || '') : '');
+      const pickVal = matchedInv || ((b.brand || b.model || b.version || b.year || b.color) ? '__OTHER__' : '');
+      document.getElementById('f-buy-inventoryPick').value = pickVal;
+
       document.getElementById('f-buy-brand').value = b.brand || '';
       populateModelSelect(b.brand, 'f-buy-model', b.model || '');
       populateVersionSelect(b.brand, b.model || '', 'f-buy-version', b.version || '');
@@ -2373,6 +2651,7 @@
       document.getElementById('f-buy-year').value = b.year || '';
       document.getElementById('f-buy-color').value = b.color || '';
       document.getElementById('f-buy-vin').value = b.vin || '';
+      setBuyVehicleFieldsLocked(Boolean(matchedInv));
       document.getElementById('f-buy-costPrice').value = b.costPrice || '';
       document.getElementById('f-buy-statusFirst').value = b.statusFirst || '';
       document.getElementById('f-buy-statusLast').value = b.statusLast || '';
@@ -2395,8 +2674,11 @@
       document.getElementById('f-tvbh').value = (curUser && curUser.role === 'COMPANY_SUB') ? (curUser.fullName || '') : '';
       document.getElementById('f-firstContactDate').value = new Date().toISOString().slice(0, 10);
       document.getElementById('f-customerType').value = md.customerTypes[0];
+      populateTransactionFormSelect(md.customerTypes[0], '');
       populateModelSelect('', 'f-sell-model', '');
       populateVersionSelect('', '', 'f-sell-version', '');
+      populateBuyInventorySelect(co.id, '');
+      setBuyVehicleFieldsLocked(false);
       populateModelSelect('', 'f-buy-model', '');
       populateVersionSelect('', '', 'f-buy-version', '');
       populateModelSelect('', 'f-new-model', '');
@@ -2441,6 +2723,9 @@
         note: document.getElementById('f-sell-note').value.trim()
       },
       buyUsed: {
+        inventoryLeadId: (document.getElementById('f-buy-inventoryPick')?.value && document.getElementById('f-buy-inventoryPick').value !== '__OTHER__')
+          ? document.getElementById('f-buy-inventoryPick').value
+          : '',
         brand: document.getElementById('f-buy-brand').value,
         model: document.getElementById('f-buy-model').value.trim(),
         version: document.getElementById('f-buy-version').value.trim(),
@@ -2691,6 +2976,8 @@
         root.innerHTML = renderDashboardView(state, false);
       } else if (ui.companyTab === 'targets') {
         root.innerHTML = renderTargetsView(state, user);
+      } else if (ui.companyTab === 'profit') {
+        root.innerHTML = renderAdminProfitView(state, scopedLeads);
       } else {
         root.innerHTML = renderCompanyReportView(state, co);
       }
@@ -2832,6 +3119,16 @@
         }
         window.AppStore.setAnnualPlanCell(planYear, scopeKey, kind, mIdx, num);
         toast(`Đã lưu Kế hoạch ${label} Tháng ${mIdx + 1}/${planYear}!`, 'success');
+      });
+    });
+
+    document.querySelectorAll('[data-open-overdue]').forEach((card) => {
+      card.addEventListener('click', () => openOverdueCareModal(card.dataset.openOverdue));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openOverdueCareModal(card.dataset.openOverdue);
+        }
       });
     });
 
@@ -2999,6 +3296,29 @@
     if (ledgerStatusEl) ledgerStatusEl.addEventListener('change', (e) => { ui.filters.ledgerStatus = e.target.value; render(); });
     const ledgerModelEl = document.getElementById('ledger-filter-model');
     if (ledgerModelEl) ledgerModelEl.addEventListener('change', (e) => { ui.filters.ledgerModel = e.target.value; render(); });
+    const ledgerSearchEl = document.getElementById('ledger-search');
+    if (ledgerSearchEl) {
+      ledgerSearchEl.addEventListener('input', (e) => {
+        ui.filters.ledgerSearch = e.target.value;
+        render();
+        const f = document.getElementById('ledger-search');
+        if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      });
+    }
+
+    const profitYearEl = document.getElementById('profit-filter-year');
+    if (profitYearEl) profitYearEl.addEventListener('change', (e) => { ui.filters.profitYear = e.target.value; render(); });
+    const profitMonthEl = document.getElementById('profit-filter-month');
+    if (profitMonthEl) profitMonthEl.addEventListener('change', (e) => { ui.filters.profitMonth = e.target.value; render(); });
+    const profitSearchEl = document.getElementById('profit-search');
+    if (profitSearchEl) {
+      profitSearchEl.addEventListener('input', (e) => {
+        ui.filters.profitSearch = e.target.value;
+        render();
+        const f = document.getElementById('profit-search');
+        if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      });
+    }
 
     const expReportSheet = document.getElementById('btn-export-report-sheet');
     if (expReportSheet) expReportSheet.addEventListener('click', async () => {
@@ -3093,7 +3413,7 @@
 
     const expProfit = document.getElementById('btn-export-profit-csv');
     if (expProfit) expProfit.addEventListener('click', () => {
-      const gp = window.Analytics.computeGrossProfitReport(state.leads, scopedLeads);
+      const gp = getFilteredProfit(state, scopedLeads);
       const headers = ['Ngày XHĐ', 'Công ty', 'Showroom', 'TVBH', 'Khách hàng', 'Xe bán', 'VIN', 'Giá bán XHĐ', 'Giá mua vào', 'CP Tân trang', 'Lợi nhuận gộp', '% Biên LN'];
       const rows = gp.rows.map((r) => [r.invoiceDate, r.companyName, r.showroom, r.tvbh, r.customerName, r.carName, r.vin, r.revenue, r.buyPrice, r.refurbishCost, r.grossProfit, r.marginPct != null ? r.marginPct.toFixed(1) : '']);
       window.SheetSync.exportTableToCsv(headers, rows, `THACO_LOI_NHUAN_GOP_${new Date().toISOString().slice(0, 10)}.csv`);
@@ -3196,7 +3516,7 @@
         try {
           const res = await window.SheetSync.importFromCompanyGoogleSheet(cid, url, scope, sheetMode);
           const msgParts = [];
-          if (sheetMode !== 'BAO_CAO') msgParts.push(`+${res.added} mới, cập nhật ${res.updated} hồ sơ`);
+          if (sheetMode !== 'BAO_CAO') msgParts.push(`+${res.added} mới, cập nhật ${res.updated}${res.removed ? `, xóa ${res.removed} HS cũ` : ''}`);
           if (sheetMode !== 'DATA_KH') {
             if (res.planYears && res.planYears.length) {
               msgParts.push(`Kế hoạch ${res.planYears.join('/')}: ${res.planBrands} TH, ${res.planModels} Dòng xe, ${res.planShowrooms} SR`);
@@ -3551,7 +3871,18 @@
       }
     });
 
-    document.getElementById('f-customerType').addEventListener('change', updateVisibleSections);
+    document.getElementById('f-customerType').addEventListener('change', (e) => {
+      updateVisibleSections();
+      const curTf = document.getElementById('f-transactionForm')?.value || '';
+      populateTransactionFormSelect(e.target.value, '');
+      const el = document.getElementById('f-transactionForm');
+      if (el && curTf && Array.from(el.options).some((o) => o.value === curTf)) {
+        el.value = curTf;
+      }
+    });
+    document.getElementById('f-buy-inventoryPick').addEventListener('change', (e) => {
+      applyBuyInventorySelection(e.target.value, true);
+    });
     document.getElementById('f-sell-brand').addEventListener('change', (e) => {
       populateModelSelect(e.target.value, 'f-sell-model', '');
       populateVersionSelect(e.target.value, '', 'f-sell-version', '');
@@ -3587,6 +3918,8 @@
 
     document.getElementById('btn-close-fc').addEventListener('click', () => document.getElementById('forecast-dialog').close());
     document.getElementById('btn-cancel-fc').addEventListener('click', () => document.getElementById('forecast-dialog').close());
+    document.getElementById('btn-close-overdue').addEventListener('click', () => document.getElementById('overdue-care-dialog').close());
+    document.getElementById('btn-cancel-overdue').addEventListener('click', () => document.getElementById('overdue-care-dialog').close());
     document.getElementById('fc-showroom').addEventListener('change', updateForecastModalSummary);
     document.getElementById('forecast-form').addEventListener('submit', (e) => {
       e.preventDefault();

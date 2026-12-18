@@ -621,6 +621,24 @@
     }
     idbHydrated = true;
     await migratePlaintextPasswords();
+    if (!IS_CLOUD_MODE && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('reset_admin') === '1') {
+        const adm = (state.users || []).find((u) => u.id === 'USR-ADMIN' || String(u.email || '').toLowerCase() === 'admin@thaco.com.vn');
+        if (adm) {
+          const derived = await hashPasswordPBKDF2('Thaco@26');
+          adm.passwordHash = derived.hash;
+          adm.passwordSalt = derived.salt;
+          adm.hashAlgo = derived.algo;
+          adm.status = 'approved';
+          delete adm.password;
+          clearLoginFailure('admin@thaco.com.vn');
+          recordAudit('ADMIN_PASSWORD_RESET', 'Đặt lại mật khẩu Admin (local) về mặc định', adm.email);
+          await saveStateInternal(true);
+        }
+        try { window.history.replaceState({}, '', window.location.pathname); } catch {}
+      }
+    }
     listeners.forEach((fn) => fn(state));
   }
   async function fetchAllCloudLeadsPaginated(totalLeads) {
@@ -721,6 +739,11 @@
     return found ? found.reportGroup : modelName.trim();
   }
 
+  function todayLocalIso() {
+    const d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+
   function nextLeadId(companyId) {
     const code = String(companyId || 'CO-00').replace('CO-', '');
     const ts = String(Date.now()).slice(-5);
@@ -765,9 +788,27 @@
       syncCloudMeta(['companies']);
     },
 
-    mergeImportedCompanyLeads(companyId, incomingLeads) {
+    mergeImportedCompanyLeads(companyId, incomingLeads, yearScope = 'ALL') {
       const company = state.companies.find((c) => c.id === companyId);
-      if (!company) return { added: 0, updated: 0 };
+      if (!company) return { added: 0, updated: 0, removed: 0 };
+
+      const isImportedLead = (l) => l && (l.importSource === 'GSHEET_IMPORT' || /^C\d+-[0-9A-Z]+-[0-9A-Z]+$/.test(String(l.id || '')));
+      const getLeadYear = (l) => {
+        if (l.importYear) return String(l.importYear);
+        const d = l.firstContactDate || l.sellUsed?.buyDate || l.buyUsed?.contractDate || l.buyUsed?.invoiceDate || '';
+        const m = String(d).match(/^(\d{4})/);
+        return m ? m[1] : '2026';
+      };
+      const matchesYearScope = (l) => {
+        if (!yearScope || yearScope === 'ALL') return true;
+        const y = getLeadYear(l);
+        if (yearScope === '2025') return y === '2025';
+        if (yearScope === '2026') return y === '2026';
+        if (yearScope === '2027') return y === '2027';
+        if (yearScope === '2025_2026') return y === '2025' || y === '2026';
+        if (yearScope === '2026_2027') return y === '2026' || y === '2027';
+        return true;
+      };
 
       const existingByKey = new Map();
       state.leads.forEach((l, idx) => {
@@ -778,6 +819,8 @@
 
       let added = 0;
       let updated = 0;
+      const matchedIds = new Set();
+
       incomingLeads.forEach((item) => {
         const sellNorm = resolveBrandAndGroup(state.masterData, item.sellUsed?.brand, item.sellUsed?.model);
         const buyNorm = resolveBrandAndGroup(state.masterData, item.buyUsed?.brand, item.buyUsed?.model);
@@ -786,6 +829,7 @@
           showroom: normalizeShowroomName(item.showroom),
           companyId: company.id,
           companyName: company.name,
+          importSource: 'GSHEET_IMPORT',
           sellUsed: {
             ...(item.sellUsed || {}),
             brand: sellNorm.brand,
@@ -802,20 +846,39 @@
         const key = buildLeadDedupKey(normalized);
         if (existingByKey.has(key)) {
           const idx = existingByKey.get(key);
-          state.leads[idx] = { ...state.leads[idx], ...normalized, id: state.leads[idx].id };
+          const keepId = state.leads[idx].id;
+          state.leads[idx] = { ...state.leads[idx], ...normalized, id: keepId };
+          matchedIds.add(keepId);
           updated++;
         } else {
           normalized.id = deterministicImportId(company.id, key);
           const newIdx = state.leads.length;
           state.leads.push(normalized);
           existingByKey.set(key, newIdx);
+          matchedIds.add(normalized.id);
           added++;
         }
       });
 
+      // Hướng 2: Xóa sạch các hồ sơ import cũ của công ty (trong phạm vi năm đang import) không còn khớp trong file mới; giữ nguyên hồ sơ nhập tay
+      const removedIds = [];
+      state.leads = state.leads.filter((l) => {
+        if (l.companyId !== companyId) return true;
+        if (!isImportedLead(l)) return true; // Giữ nguyên hồ sơ nhập tay trên app
+        if (!matchesYearScope(l)) return true; // Giữ nguyên các năm khác ngoài phạm vi import
+        if (matchedIds.has(l.id)) return true;
+        removedIds.push(l.id);
+        return false;
+      });
+
       saveState();
+      if (IS_CLOUD_MODE && cloudCurrentUser && removedIds.length) {
+        cloudApi('/api/db-sync', { action: 'delete_leads', ids: removedIds }).catch((err) => {
+          console.warn('Cloud delete stale imported leads warning:', err.message);
+        });
+      }
       syncCloudLeadsUpsert(state.leads.filter((l) => l.companyId === companyId));
-      return { added, updated };
+      return { added, updated, removed: removedIds.length };
     },
 
     setTargetOrForecast(year, month, scopeKey, patch) {
@@ -1025,6 +1088,7 @@
         id: nextLeadId(company.id),
         companyId: company.id,
         companyName: company.name,
+        lastContactDate: payload.lastContactDate || payload.firstContactDate || todayLocalIso(),
         createdByUserId: actor?.id || '',
         createdByEmail: actor?.email || '',
         sellUsed: {
@@ -1069,6 +1133,7 @@
       const updated = {
         ...current,
         ...patch,
+        lastContactDate: todayLocalIso(),
         createdByUserId: current.createdByUserId || actor?.id || '',
         createdByEmail: current.createdByEmail || actor?.email || '',
         sellUsed: {

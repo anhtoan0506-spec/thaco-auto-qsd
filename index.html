@@ -185,7 +185,7 @@
               <input type="tel" id="f-phone" placeholder="09xx xxx xxx" />
             </label>
             <label>
-              <span>Phân loại nhu cầu (4 luồng) *</span>
+              <span>Nhu cầu Khách hàng</span>
               <select id="f-customerType" required></select>
             </label>
             <label>
@@ -280,6 +280,10 @@
         <fieldset class="form-section section-sell-out" id="sec-buy-used">
           <legend>3. Khách hàng MUA xe QSD (Công ty Bán ra)</legend>
           <div class="form-grid cols-4">
+            <label class="span-4" style="background:#f0f6fd;border:1px solid #bfdbfe;padding:10px 12px;border-radius:8px">
+              <span style="color:#002244;font-weight:700">TỒN KHO HIỆN HỮU</span>
+              <select id="f-buy-inventoryPick"></select>
+            </label>
             <label>
               <span>Thương hiệu</span>
               <select id="f-buy-brand"></select>
@@ -375,7 +379,7 @@
         <button type="button" class="btn btn-danger-ghost" id="btn-delete-lead" hidden>Xóa hồ sơ</button>
         <div class="modal-footer-right">
           <button type="button" class="btn btn-secondary" id="btn-cancel-lead">Hủy</button>
-          <button type="submit" class="btn btn-primary" id="btn-save-lead">💾 Lưu &amp; Đổ về Sheet Tổng</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-lead">💾 Lưu</button>
         </div>
       </div>
     </form>
@@ -480,6 +484,46 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- Modal: Overdue Customer Care (> 10 days) -->
+  <dialog id="overdue-care-dialog" class="modal-dialog">
+    <div class="modal-shell">
+      <div class="modal-header">
+        <div>
+          <h2 id="overdue-care-title">Khách hàng quá 10 ngày chưa chăm sóc</h2>
+          <p class="muted" id="overdue-care-sub"></p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-overdue" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body" style="padding:0">
+        <div class="table-wrap" style="max-height:62vh;overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Công ty / Showroom</th>
+                <th>TVBH</th>
+                <th>Khách hàng &amp; SĐT</th>
+                <th>Xe quan tâm</th>
+                <th>Trạng thái</th>
+                <th>Ngày TX đầu</th>
+                <th>Ngày TX cuối</th>
+                <th class="num">Chưa chăm sóc</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="overdue-care-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="muted" style="font-size:12px">Bấm <strong>Chăm sóc / Sửa</strong> để cập nhật thông tin — Ngày TX cuối sẽ tự động cập nhật về hôm nay.</div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-overdue">Đóng</button>
+        </div>
+      </div>
+    </div>
   </dialog>
 
   <script src="js/master-data.js"></script>
