@@ -311,13 +311,13 @@
       const url = state.config.masterAppsScriptUrl;
       // Flush pending local deletes before pulling so deleted rows are removed on Sheet Tổng first
       if ((state.pendingDeletes || []).length > 0) {
-        await this.deleteLeadsFromMaster(state.pendingDeletes, 'Quản trị Tập đoàn');
+        await this.deleteLeadsFromMaster(state.pendingDeletes, 'Khối Bán Lẻ');
       }
       const data = await callMasterAppsScript(url, 'GET');
       const incoming = (data.rows || []).map(masterRowToLead).filter((l) => l.id && l.companyId);
       const res = window.AppStore.mergePulledLeads(incoming);
       window.AppStore.addSyncLog({
-        companyName: 'Quản trị Tập đoàn',
+        companyName: 'Khối Bán Lẻ',
         direction: 'pull',
         message: `Đồng bộ từ Sheet Tổng: +${res.added} mới, cập nhật ${res.updated} hồ sơ.`
       });
@@ -474,8 +474,8 @@
         rows.push([]);
         const bannerBg = isPlan ? '#002244' : '#003a70';
         const bannerTitle = isPlan
-          ? `KẾ HOẠCH ${targetYear} — TOÀN TẬP ĐOÀN`
-          : `THỰC HIỆN ${targetYear} — TOÀN TẬP ĐOÀN (XE MUA NGOÀI & ĐÃ XHĐ)`;
+          ? `KẾ HOẠCH ${targetYear} — KHỐI BÁN LẺ`
+          : `THỰC HIỆN ${targetYear} — KHỐI BÁN LẺ (XE MUA NGOÀI & ĐÃ XHĐ)`;
 
         const tStart = rows.length + 1;
         rows.push([bannerTitle]);
@@ -557,7 +557,7 @@
         throw new Error('Apps Script trên Google Sheet Tổng vẫn đang chạy phiên bản cũ. Hãy vào tab "Sheet Tổng & 21 Cty" → bấm "Copy Code.gs" → dán vào Apps Script → Deploy → Manage deployments → Edit → chọn New version → Deploy.');
       }
       window.AppStore.addSyncLog({
-        companyName: 'Báo cáo Toàn Tập Đoàn',
+        companyName: 'Báo cáo Khối Bán Lẻ',
         direction: 'push',
         message: `Đã xuất TẤT CẢ 6 báo cáo (2025–2027, ${res.writtenRows || rows.length} dòng, định dạng THACO AUTO) sang tab "${sheetName}".`
       });
@@ -1636,6 +1636,108 @@
         message: `Import Excel "${wb.fileName}" (sheet ${sheet.name}): ${matchedBrands} Thương hiệu, ${matchedModels} Dòng xe & ${matchedCompanies} Công ty.`
       });
       return { fileName: wb.fileName, sheetName: sheet.name, detectedRange, planYear, matchedBrands, matchedModels, matchedCompanies };
+    },
+
+    // ---------- IMPORT INTERNAL USED-CAR INVENTORY (CUNG ỨNG BÁN HÀNG: XE QSD NỘI BỘ + CHƯA CÓ KHÁCH) ----------
+    parseInternalInventoryMatrix(rawRows, sourceLabel, sheetUrl) {
+      const clean = (v) => String(v == null ? '' : v).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      const normName = (s) => clean(s)
+        .normalize('NFC')
+        .toUpperCase()
+        .replace(/HOÀ/g, 'HÒA')
+        .replace(/HOÁ/g, 'HÓA')
+        .replace(/ĐẮK LẮK|ĐĂK LĂK/g, 'ĐAK LAK')
+        .replace(/TP\.?\s*HCM/g, 'TP. HCM')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const stripAccents = (s) => normName(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
+
+      const state = window.AppStore.getState();
+      const compMap = new Map();
+      (state.companies || []).forEach((c) => compMap.set(normName(c.name), c));
+
+      let headerIdx = -1;
+      for (let i = 0; i < Math.min(10, (rawRows || []).length); i++) {
+        const row = rawRows[i] || [];
+        const joined = stripAccents(row.join(' '));
+        if (joined.includes('CONG TY TINH THANH') && joined.includes('THUONG HIEU')) {
+          headerIdx = i;
+          break;
+        }
+      }
+      const startRow = headerIdx >= 0 ? headerIdx + 1 : 3;
+
+      const items = [];
+      for (let i = startRow; i < (rawRows || []).length; i++) {
+        const r = rawRows[i];
+        if (!r || (!clean(r[1]) && !clean(r[2]))) continue;
+
+        const srcPlain = stripAccents(r[11]);
+        const custPlain = stripAccents(r[14]);
+        if (!srcPlain.includes('NOI BO')) continue;
+        if (!custPlain.includes('CHUA CO KHACH')) continue;
+
+        const coNorm = normName(r[1]);
+        const co = compMap.get(coNorm);
+        const webPlain = stripAccents(r[12]);
+        const webStatus = webPlain.includes('DA DANG') ? 'ĐÃ ĐĂNG' : 'CHƯA ĐĂNG';
+        const webPrice = parsePriceMillion(r[13], true);
+
+        items.push({
+          companyId: co ? co.id : '',
+          companyName: co ? co.name : coNorm,
+          brand: normName(r[2]),
+          model: clean(r[3]),
+          version: clean(r[4]),
+          year: clean(r[5]),
+          regYear: clean(r[6]),
+          color: clean(r[7]),
+          vinOrPlate: clean(r[8]).toUpperCase(),
+          seats: clean(r[9]),
+          odo: clean(r[10]),
+          sourceType: 'XE QSD NỘI BỘ',
+          webStatus,
+          webPrice,
+          customerStatus: 'Chưa có khách',
+          note: clean(r[18])
+        });
+      }
+
+      if (!items.length) {
+        throw new Error(`Không tìm thấy xe nào thỏa điều kiện "XE QSD NỘI BỘ" & "Chưa có khách" trong "${sourceLabel}".`);
+      }
+
+      const res = window.AppStore.importInternalInventory(items, sheetUrl);
+      window.AppStore.addSyncLog({
+        companyName: 'Kho xe QSD Nội bộ',
+        direction: 'pull',
+        message: `Import ${sourceLabel}: lọc được ${items.length} xe NB chưa có khách (+${res.added} mới, cập nhật ${res.updated}).`
+      });
+      return { ...res, matchedRows: items.length };
+    },
+
+    async importInternalInventoryFromGoogleSheet(sheetUrl) {
+      const url = String(sheetUrl || '').trim();
+      if (!url) throw new Error('Vui lòng dán Link Google Sheet Tồn kho (chứa tab CUNG ỨNG BÁN HÀNG).');
+      const resp = await fetch('/api/gsheet-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetUrl: url, sheetMode: 'INTERNAL_INV' })
+      });
+      const data = await safeReadJson(resp, 'API đọc Kho xe Nội bộ');
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}: Không thể đọc sheet CUNG ỨNG BÁN HÀNG.`);
+      }
+      return this.parseInternalInventoryMatrix(data.rows || [], 'Google Sheet CUNG ỨNG BÁN HÀNG', url);
+    },
+
+    async importInternalInventoryFromExcelFile(file) {
+      if (!window.XlsxReader) throw new Error('Thiếu module đọc file Excel (xlsx-reader.js).');
+      const wb = await window.XlsxReader.readWorkbook(file);
+      const sheet = window.XlsxReader.pickBestSheet(wb.sheets, ['CUNG ỨNG BÁN HÀNG', 'CUNG UNG BAN HANG']);
+      if (!sheet) throw new Error('Không tìm thấy tab CUNG ỨNG BÁN HÀNG trong file Excel.');
+      const rows = sheet.sliceMatrix(0, 20, 1200);
+      return this.parseInternalInventoryMatrix(rows, `Excel "${wb.fileName}" (${sheet.name})`);
     }
   };
 })();

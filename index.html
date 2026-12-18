@@ -221,7 +221,7 @@
 
             <label>
               <span>Màu xe</span>
-              <input id="f-sell-color" list="dl-colors" placeholder="TRẮNG / ĐỎ..." />
+              <select id="f-sell-color"></select>
             </label>
             <label>
               <span>ODO (Km)</span>
@@ -307,7 +307,7 @@
             </label>
             <label>
               <span>Màu xe</span>
-              <input id="f-buy-color" list="dl-colors" placeholder="TRẮNG / XÁM..." />
+              <select id="f-buy-color"></select>
             </label>
             <label>
               <span>Số khung (VIN)</span>
@@ -526,7 +526,100 @@
     </div>
   </dialog>
 
+  <!-- Modal: Add/Edit Internal Used Car -->
+  <dialog id="internal-car-dialog" class="modal-dialog">
+    <form id="internal-car-form" method="dialog" class="modal-shell">
+      <div class="modal-header">
+        <div>
+          <h2 id="ic-dialog-title">Thêm xe QSD Nội bộ</h2>
+          <p class="muted">Nhập đầy đủ thông tin tương tự bảng CUNG ỨNG BÁN HÀNG (XE QSD NỘI BỘ · Chưa có khách)</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-ic" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="ic-id" />
+        <div class="form-grid cols-4">
+          <label class="span-2">
+            <span>Công ty tỉnh thành *</span>
+            <select id="ic-companyId" required></select>
+          </label>
+          <label>
+            <span>Thương hiệu *</span>
+            <select id="ic-brand" required></select>
+          </label>
+          <label>
+            <span>Loại xe *</span>
+            <select id="ic-model" required></select>
+          </label>
+
+          <label class="span-2">
+            <span>Phiên bản</span>
+            <select id="ic-version"></select>
+          </label>
+          <label>
+            <span>Năm SX</span>
+            <select id="ic-year"></select>
+          </label>
+          <label>
+            <span>Năm ĐK</span>
+            <select id="ic-regYear"></select>
+          </label>
+
+          <label>
+            <span>Màu xe</span>
+            <select id="ic-color"></select>
+          </label>
+          <label>
+            <span>Số khung / Biển số</span>
+            <input type="text" id="ic-vin" placeholder="VD: 99A63115 hoặc số khung" />
+          </label>
+          <label>
+            <span>Số chỗ ngồi</span>
+            <input type="text" id="ic-seats" placeholder="VD: 5 hoặc 7" />
+          </label>
+          <label>
+            <span>Số KM hiện tại</span>
+            <input type="text" id="ic-odo" placeholder="VD: 21.500" />
+          </label>
+
+          <label>
+            <span>Nguồn xe</span>
+            <input type="text" id="ic-sourceType" value="XE QSD NỘI BỘ" readonly style="background:#f1f5f9;font-weight:600" />
+          </label>
+          <label>
+            <span>Tình trạng đăng Website *</span>
+            <select id="ic-webStatus" required>
+              <option value="CHƯA ĐĂNG">CHƯA ĐĂNG</option>
+              <option value="ĐÃ ĐĂNG">ĐÃ ĐĂNG</option>
+            </select>
+          </label>
+          <label>
+            <span>Giá bán đăng Web (TGĐ duyệt - Trđ)</span>
+            <input type="number" step="0.1" id="ic-webPrice" placeholder="0" />
+          </label>
+          <label>
+            <span>Trạng thái khách hàng</span>
+            <input type="text" value="Chưa có khách" readonly style="background:#f1f5f9" />
+          </label>
+
+          <label class="span-4">
+            <span>Ghi chú</span>
+            <input type="text" id="ic-note" placeholder="Ghi chú thêm (nếu có)..." />
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div></div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-ic">Đóng</button>
+          <button type="submit" class="btn btn-primary">💾 Lưu xe nội bộ</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <script src="js/master-data.js"></script>
+  <script src="js/internal-seed.js"></script>
   <script src="js/store.js"></script>
   <script src="js/analytics.js"></script>
   <script src="js/xlsx-reader.js"></script>

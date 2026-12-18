@@ -1374,6 +1374,32 @@
     return { buyOverdue, sellOverdue, refIso };
   }
 
+  function computeAvailableInternalCars(allLeads, internalInventory, companyId) {
+    const soldIds = new Set();
+    const soldVins = new Set();
+    (allLeads || []).forEach((l) => {
+      if (!isSellInvoiced(l)) return;
+      const src = norm(l.buyUsed?.sourceType);
+      const form = norm(l.transactionForm);
+      if (!src.includes('NỘI BỘ') && !form.includes('NỘI BỘ')) return;
+      if (l.buyUsed?.internalCarId) soldIds.add(String(l.buyUsed.internalCarId));
+      const v = norm(l.buyUsed?.vin);
+      if (v) soldVins.add(v);
+    });
+
+    const list = Array.isArray(internalInventory) ? internalInventory : [];
+    const available = [];
+    const sold = [];
+    list.forEach((c) => {
+      if (companyId && companyId !== 'ALL' && c.companyId !== companyId) return;
+      const v = norm(c.vinOrPlate);
+      const isSold = soldIds.has(String(c.id)) || (v && soldVins.has(v));
+      if (isSold) sold.push(c);
+      else available.push(c);
+    });
+    return { available, sold, totalCount: available.length + sold.length };
+  }
+
   window.Analytics = {
     filterLeads,
     computeKpis,
@@ -1387,6 +1413,7 @@
     computeGroupReport,
     computeDashboardAllMonths,
     computeAnnualTables,
-    computeOverdueCareLeads
+    computeOverdueCareLeads,
+    computeAvailableInternalCars
   };
 })();

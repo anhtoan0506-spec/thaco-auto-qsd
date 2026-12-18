@@ -35,7 +35,10 @@
       ledgerSearch: '',
       profitYear: 'ALL',
       profitMonth: 'ALL',
-      profitSearch: ''
+      profitSearch: '',
+      internalSearch: '',
+      internalCompany: 'ALL',
+      internalWebStatus: 'ALL'
     }
   };
 
@@ -47,7 +50,9 @@
     ledger: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>',
     users: '<svg class="ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>',
     settings: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4"/></svg>',
-    entry: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
+    entry: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    internalInv: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 13l2-5h14l2 5"/><rect x="2" y="13" width="20" height="6" rx="2"/><circle cx="7" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>',
+    guide: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>'
   };
 
   function normalizeSearchText(s) {
@@ -228,10 +233,10 @@
       const regionCompanies = isRegionAdmin ? window.AppStore.getRegionCompaniesForUser(user) : [];
       const regionLabel = user.companyId === 'REGION_NORTH' ? 'MIỀN BẮC (10 CÔNG TY)' : 'MIỀN NAM (11 CÔNG TY)';
       const allowedTabs = isGlobalAdmin
-        ? ['dashboard', 'report', 'targets', 'profit', 'ledger', 'users', 'settings']
+        ? ['dashboard', 'report', 'targets', 'profit', 'ledger', 'internalInv', 'users', 'settings', 'guide']
         : isRegionAdmin
-          ? ['dashboard', 'report', 'profit', 'ledger']
-          : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger'];
+          ? ['dashboard', 'report', 'profit', 'ledger', 'internalInv', 'guide']
+          : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger', 'internalInv', 'guide'];
       if (!allowedTabs.includes(ui.adminTab)) ui.adminTab = 'dashboard';
 
       sidebar.classList.add('portal-admin');
@@ -304,6 +309,9 @@
         <button class="nav-item ${ui.adminTab === 'ledger' ? 'active' : ''}" data-admin-tab="ledger">
           ${SVG_ICONS.ledger}<span>Bảng kê mua bán</span>
         </button>
+        <button class="nav-item ${ui.adminTab === 'internalInv' ? 'active' : ''}" data-admin-tab="internalInv">
+          ${SVG_ICONS.internalInv}<span>Kho xe QSD Nội bộ</span>
+        </button>
         ${isGlobalAdmin ? `
           <div class="nav-group-label">Hệ thống</div>
           <button class="nav-item ${ui.adminTab === 'users' ? 'active' : ''}" data-admin-tab="users">
@@ -315,6 +323,10 @@
             ${pendingSync > 0 ? `<span class="nav-pill warn">${pendingSync}</span>` : ''}
           </button>
         ` : ''}
+        <div class="nav-group-label">Hỗ trợ</div>
+        <button class="nav-item ${ui.adminTab === 'guide' ? 'active' : ''}" data-admin-tab="guide">
+          ${SVG_ICONS.guide}<span>Hướng dẫn sử dụng</span>
+        </button>
       `;
 
       const filterCos = isGlobalAdmin ? state.companies : regionCompanies;
@@ -352,8 +364,14 @@
         ledger: isGlobalAdmin
           ? ['Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng', 'Chi tiết chứng từ Thu mua vào & Bán ra toàn hệ thống']
           : [`Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng — ${coName}`, `Chi tiết chứng từ Thu mua vào & Bán ra của ${coName}`],
+        internalInv: isGlobalAdmin
+          ? ['Kho xe QSD Nội bộ (Chưa có khách)', 'Import danh sách xe nội bộ từ Google Sheet / Excel · Cập nhật tình trạng đăng Website']
+          : [`Kho xe QSD Nội bộ — ${coName}`, 'Danh sách xe QSD nội bộ chưa có khách (tự động trừ kho khi bán XHĐ)'],
         users: ['Quản lý & Phê duyệt Tài khoản (21 Công ty & Miền)', 'Phê duyệt yêu cầu đăng ký @thaco.com.vn · Phân quyền Tài khoản'],
-        settings: ['Cấu hình 1 Google Sheet Tổng & 21 Công ty', 'Toàn bộ 21 công ty khi ấn Lưu đều đổ dữ liệu về 1 link Sheet Tổng duy nhất']
+        settings: ['Cấu hình 1 Google Sheet Tổng & 21 Công ty', 'Toàn bộ 21 công ty khi ấn Lưu đều đổ dữ liệu về 1 link Sheet Tổng duy nhất'],
+        guide: isGlobalAdmin
+          ? ['Hướng dẫn sử dụng — Tài khoản Admin (Khối Bán Lẻ)', 'Quy trình vận hành toàn hệ thống 21 Công ty & 110 Showroom']
+          : [`Hướng dẫn sử dụng — ${coName}`, 'Quy trình thao tác đúng theo phân quyền tài khoản của bạn']
       };
       document.getElementById('page-title').textContent = titles[ui.adminTab][0];
       document.getElementById('page-subtitle').textContent = titles[ui.adminTab][1];
@@ -362,7 +380,7 @@
       sidebar.classList.remove('portal-admin');
       const co = getActiveCompany(state);
       const isMain = actingAsCompany || user.role === 'COMPANY_MAIN';
-      if (!isMain) ui.companyTab = 'entry'; // COMPANY_SUB strictly locked to data entry only
+      if (!isMain && ui.companyTab !== 'guide') ui.companyTab = 'entry'; // COMPANY_SUB strictly locked to data entry + guide
 
       const actingSwitchCos = user.role === 'REGION_ADMIN' ? window.AppStore.getRegionCompaniesForUser(user) : state.companies;
       const backPortalText = user.role === 'REGION_ADMIN' ? '← Quay lại Cổng Miền' : '← Quay lại Cổng Admin';
@@ -414,7 +432,14 @@
           <button class="nav-item ${ui.companyTab === 'profit' ? 'active' : ''}" data-company-tab="profit">
             ${SVG_ICONS.profit}<span>Lợi nhuận gộp</span>
           </button>
+          <button class="nav-item ${ui.companyTab === 'internalInv' ? 'active' : ''}" data-company-tab="internalInv">
+            ${SVG_ICONS.internalInv}<span>Kho xe QSD Nội bộ</span>
+          </button>
         ` : ''}
+        <div class="nav-group-label">Hỗ trợ</div>
+        <button class="nav-item ${ui.companyTab === 'guide' ? 'active' : ''}" data-company-tab="guide">
+          ${SVG_ICONS.guide}<span>Hướng dẫn sử dụng</span>
+        </button>
       `;
 
       filtersEl.innerHTML = `
@@ -428,7 +453,9 @@
         dashboard: `Dashboard Quản trị — ${co.name}`,
         report: `Báo cáo Thực hiện — ${co.name}`,
         targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`,
-        profit: `Báo cáo Lợi nhuận gộp — ${co.name}`
+        profit: `Báo cáo Lợi nhuận gộp — ${co.name}`,
+        internalInv: `Kho xe QSD Nội bộ — ${co.name}`,
+        guide: `Hướng dẫn sử dụng — ${co.name}`
       };
       document.getElementById('page-title').textContent = cTitles[ui.companyTab];
       document.getElementById('page-subtitle').textContent = isMain
@@ -836,6 +863,34 @@
     const gpBrand = window.Analytics.computeGrossProfitByBrand(state.leads, dashLeads, state.masterData.brands);
     const invData = window.Analytics.computeInventoryCars(state.leads, dashLeads, refIso);
 
+    const invScopeCoId = isGroupOrRegion ? 'ALL' : activeCo.id;
+    let internalInvList = window.Analytics.computeAvailableInternalCars(state.leads || [], state.internalInventory || [], invScopeCoId).available;
+    if (regionFilter) {
+      const regCoIds = new Set(state.companies.filter((c) => c.region === regionFilter).map((c) => c.id));
+      internalInvList = internalInvList.filter((c) => regCoIds.has(c.companyId));
+    }
+    const formatBrandBreakdown = (items) => {
+      const counts = new Map();
+      const order = ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
+      (items || []).forEach((c) => {
+        const br = String(c.brand || 'KHÁC').trim().toUpperCase() || 'KHÁC';
+        counts.set(br, (counts.get(br) || 0) + 1);
+      });
+      if (!counts.size) return '0 xe';
+      const sorted = Array.from(counts.entries()).sort((a, b) => {
+        const ia = order.indexOf(a[0]);
+        const ib = order.indexOf(b[0]);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return b[1] - a[1];
+      });
+      return sorted.map(([br, cnt]) => `${esc(br)}: <strong>${cnt}</strong>`).join(' · ');
+    };
+    const extBrandHtml = formatBrandBreakdown(invData.cars);
+    const intBrandHtml = formatBrandBreakdown(internalInvList);
+    const totalStockCount = invData.count + internalInvList.length;
+
     const buyPct = totalRow.tBuyKhd > 0 ? Math.round((totalRow.curBuyKhd / totalRow.tBuyKhd) * 100) : 0;
     const sellPct = totalRow.tSellXhd > 0 ? Math.round((totalRow.curSellXhd / totalRow.tSellXhd) * 100) : 0;
     const maxBrandVal = Math.max(1, ...brandRows.map((b) => Math.max(b.tSellXhd, b.curSellXhd, b.prevSellXhd, 1)));
@@ -909,11 +964,14 @@
 
         <div class="kpi-card">
           <div class="kpi-top">
-            <div class="kpi-label">Xe tồn kho hiện tại (từ 2026)</div>
-            <span class="kpi-pill blue">${isAdmin ? 'Toàn quốc' : 'Đơn vị'}</span>
+            <div class="kpi-label">TỒN KHO</div>
+            <span class="kpi-pill blue">${isAdmin ? 'Toàn quốc' : (regionFilter ? esc(regionFilter) : 'Đơn vị')}</span>
           </div>
-          <div class="kpi-value accent-blue">${fmtNum(invData.count)} <small>xe</small></div>
-          <div class="kpi-meta">Vốn tồn kho: <strong>${fmtMoney(invData.totalCapital)}</strong></div>
+          <div class="kpi-value accent-blue">${fmtNum(totalStockCount)} <small>xe</small></div>
+          <div class="kpi-meta" style="line-height:1.5">
+            <div>• Mua ngoài/ký gửi: <strong>${fmtNum(invData.count)}</strong> (${extBrandHtml})</div>
+            <div>• Xe nội bộ: <strong>${fmtNum(internalInvList.length)}</strong> (${intBrandHtml})</div>
+          </div>
         </div>
 
         <div class="kpi-card">
@@ -1321,7 +1379,7 @@
   function renderAdminReportView(state, user) {
     const isGlobalAdmin = !user || user.role === 'ADMIN';
     const regionFilter = getRegionFilterForUser(user);
-    const regionTitle = regionFilter ? (regionFilter === 'PHÍA BẮC' ? 'MIỀN BẮC (10 CÔNG TY)' : 'MIỀN NAM (11 CÔNG TY)') : 'TOÀN TẬP ĐOÀN';
+    const regionTitle = regionFilter ? (regionFilter === 'PHÍA BẮC' ? 'MIỀN BẮC (10 CÔNG TY)' : 'MIỀN NAM (11 CÔNG TY)') : 'KHỐI BÁN LẺ';
     const { year, month, day } = ui.reportDate;
     let contentHtml = '';
 
@@ -2168,7 +2226,7 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Cấu hình 1 Google Sheet Tổng (Toàn Tập Đoàn)</h2>
+            <h2 class="panel-title">Cấu hình 1 Google Sheet Tổng (Khối Bán Lẻ)</h2>
             <p class="muted">21 công ty khi ấn Lưu sẽ tự động đổ dữ liệu về link Sheet Tổng duy nhất này</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2318,10 +2376,454 @@
     `;
   }
 
+  function renderInternalInventoryView(state, user) {
+    const isGlobalAdmin = !user || user.role === 'ADMIN';
+    const isRegionAdmin = Boolean(user && user.role === 'REGION_ADMIN');
+    const actingCo = isAdminActingAsCompany(user) ? getActiveCompany(state) : null;
+    const regionCos = isRegionAdmin ? window.AppStore.getRegionCompaniesForUser(user) : [];
+    const regionCoIds = new Set(regionCos.map((c) => c.id));
+
+    let scopeCompanyId = 'ALL';
+    if (actingCo) scopeCompanyId = actingCo.id;
+    else if (!isGlobalAdmin && !isRegionAdmin && user?.companyId) scopeCompanyId = user.companyId;
+    else if (ui.filters.internalCompany && ui.filters.internalCompany !== 'ALL') scopeCompanyId = ui.filters.internalCompany;
+
+    const invStats = window.Analytics.computeAvailableInternalCars(state.leads || [], state.internalInventory || [], scopeCompanyId);
+    let list = invStats.available;
+    if (isRegionAdmin && scopeCompanyId === 'ALL') {
+      list = list.filter((c) => regionCoIds.has(c.companyId));
+    }
+
+    const totalAvail = list.length;
+    const postedCount = list.filter((c) => c.webStatus === 'ĐÃ ĐĂNG').length;
+    const unpostedCount = totalAvail - postedCount;
+    const soldCount = (isRegionAdmin && scopeCompanyId === 'ALL')
+      ? invStats.sold.filter((c) => regionCoIds.has(c.companyId)).length
+      : invStats.sold.length;
+
+    const q = normalizeSearchText(ui.filters.internalSearch);
+    const webFilter = ui.filters.internalWebStatus || 'ALL';
+    const filtered = list.filter((c) => {
+      if (webFilter !== 'ALL' && c.webStatus !== webFilter) return false;
+      if (q) {
+        const hay = normalizeSearchText([c.companyName, c.brand, c.model, c.version, c.year, c.color, c.vinOrPlate, c.note].join(' '));
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const filterCos = isGlobalAdmin ? state.companies : regionCos;
+    const canPickCompany = (isGlobalAdmin || isRegionAdmin) && !actingCo;
+    const showAdminImport = isGlobalAdmin && !actingCo;
+    const defaultSheetUrl = (state.config && state.config.internalInventoryUrl) || 'https://docs.google.com/spreadsheets/d/1bw7JmHYj3V5AfygYFKXchlDoo7Ba4RU62drxy4Dl9Yc/';
+
+    return `
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Xe QSD Nội bộ còn tồn</div>
+          <div class="kpi-value accent-blue">${fmtNum(totalAvail)} <small>xe</small></div>
+          <div class="kpi-meta">Chưa có khách · Sẵn sàng bán nội bộ</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Đã đăng Website</div>
+          <div class="kpi-value accent-green">${fmtNum(postedCount)} <small>xe</small></div>
+          <div class="kpi-meta">Đang hiển thị trên Website</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Chưa đăng Website</div>
+          <div class="kpi-value accent-amber">${fmtNum(unpostedCount)} <small>xe</small></div>
+          <div class="kpi-meta">Có thể cập nhật trực tiếp ở bảng dưới</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Đã bán (XHĐ) &amp; trừ kho</div>
+          <div class="kpi-value">${fmtNum(soldCount)} <small>xe</small></div>
+          <div class="kpi-meta">Tự động trừ kho &amp; cộng chỉ tiêu NB</div>
+        </div>
+      </section>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Danh sách Xe QSD Nội bộ cần bán (${filtered.length} xe)</h2>
+            <p class="muted">Lọc tự động xe <strong>XE QSD NỘI BỘ</strong> · <strong>Chưa có khách</strong>. Có thể chỉnh sửa trực tiếp cột <strong>Tình trạng đăng Website</strong> hoặc thêm xe mới.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${showAdminImport ? `
+              <label class="btn btn-sm btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
+                📤 Tải Excel (.xlsx)
+                <input type="file" id="ic-excel-upload" accept=".xlsx,.csv" style="display:none" />
+              </label>
+            ` : ''}
+            ${(isGlobalAdmin || !isRegionAdmin) ? '<button type="button" class="btn btn-sm btn-primary" id="btn-add-internal-car">+ Thêm xe nội bộ</button>' : ''}
+          </div>
+        </div>
+
+        ${showAdminImport ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 16px;background:#f0f6fd;border-bottom:1px solid #bfdbfe">
+            <strong style="font-size:12.5px;color:#002244">↓ Link Tồn kho (CUNG ỨNG BÁN HÀNG):</strong>
+            <input type="url" id="ic-sheet-url" value="${esc(defaultSheetUrl)}" placeholder="Dán link Google Sheet chứa tab CUNG ỨNG BÁN HÀNG..." style="flex:1;min-width:240px;padding:6px 9px;font-size:12.5px" />
+            <button type="button" class="btn btn-sm btn-success" id="btn-import-internal-sheet">📥 Import xe Nội bộ (Chưa có khách)</button>
+          </div>
+        ` : ''}
+
+        <div class="panel-header" style="background:var(--surface-alt);gap:8px;flex-wrap:wrap">
+          <input type="text" class="search-input" id="internal-search" value="${esc(ui.filters.internalSearch)}" placeholder="Tìm Công ty, Thương hiệu, Loại xe, Phiên bản, Màu, Số khung/Biển số..." style="min-width:240px;flex:1" />
+          ${canPickCompany ? `
+            <select id="internal-filter-company" style="padding:6px 10px;font-size:12.5px">
+              <option value="ALL">${isGlobalAdmin ? 'Tất cả Công ty' : 'Tất cả trong Miền'}</option>
+              ${filterCos.map((c) => `<option value="${esc(c.id)}" ${ui.filters.internalCompany === c.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
+            </select>
+          ` : ''}
+          <select id="internal-filter-web" style="padding:6px 10px;font-size:12.5px">
+            <option value="ALL" ${webFilter === 'ALL' ? 'selected' : ''}>Tất cả tình trạng Web</option>
+            <option value="CHƯA ĐĂNG" ${webFilter === 'CHƯA ĐĂNG' ? 'selected' : ''}>CHƯA ĐĂNG</option>
+            <option value="ĐÃ ĐĂNG" ${webFilter === 'ĐÃ ĐĂNG' ? 'selected' : ''}>ĐÃ ĐĂNG</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Công ty tỉnh thành</th>
+                <th>Thương hiệu / Xe</th>
+                <th>Năm SX / ĐK</th>
+                <th>Màu / ODO</th>
+                <th>Số khung / Biển số</th>
+                <th class="num">Giá Web (Trđ)</th>
+                <th>Tình trạng đăng Website</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length ? filtered.map((c, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td><strong>${esc(c.companyName)}</strong></td>
+                  <td><strong>${esc(c.brand)} ${esc(c.model)}</strong><br><span class="muted">${esc(c.version || '—')}</span></td>
+                  <td style="white-space:nowrap">${esc(c.year || '—')}${c.regYear ? ` / ${esc(c.regYear)}` : ''}</td>
+                  <td>${esc(c.color || '—')}${c.odo ? `<br><span class="muted">${esc(c.odo)} km</span>` : ''}</td>
+                  <td><strong>${esc(c.vinOrPlate || '—')}</strong></td>
+                  <td class="num"><strong>${c.webPrice ? fmtMoney(c.webPrice) : '—'}</strong></td>
+                  <td>
+                    <select data-ic-web-status="${esc(c.id)}" style="padding:4px 8px;font-size:12px;font-weight:600;border-radius:6px;background:${c.webStatus === 'ĐÃ ĐĂNG' ? '#ecfdf5' : '#fffbeb'};color:${c.webStatus === 'ĐÃ ĐĂNG' ? '#047857' : '#b45309'};border-color:${c.webStatus === 'ĐÃ ĐĂNG' ? '#a7f3d0' : '#fde68a'}">
+                      <option value="CHƯA ĐĂNG" ${c.webStatus !== 'ĐÃ ĐĂNG' ? 'selected' : ''}>CHƯA ĐĂNG</option>
+                      <option value="ĐÃ ĐĂNG" ${c.webStatus === 'ĐÃ ĐĂNG' ? 'selected' : ''}>ĐÃ ĐĂNG</option>
+                    </select>
+                  </td>
+                  <td>
+                    <div style="display:flex;gap:5px;white-space:nowrap">
+                      <button type="button" class="btn btn-sm btn-secondary" data-edit-ic="${esc(c.id)}">Sửa</button>
+                      <button type="button" class="btn btn-sm btn-danger-ghost" data-del-ic="${esc(c.id)}">Xóa</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : '<tr><td colspan="9" class="empty-state">Không có xe QSD nội bộ nào phù hợp.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderUserGuideView(state, user) {
+    const role = user?.role || 'COMPANY_SUB';
+    const isActing = isAdminActingAsCompany(user);
+    const effectiveRole = isActing ? 'COMPANY_ADMIN' : (role === 'COMPANY_MAIN' ? 'COMPANY_ADMIN' : role);
+    const co = getActiveCompany(state);
+
+    const roleMeta = {
+      ADMIN: {
+        badge: 'ADMIN (KHỐI BÁN LẺ)',
+        badgeCls: 'badge-red',
+        title: 'Hướng dẫn sử dụng — Tài khoản Admin (Khối Bán Lẻ)',
+        desc: 'Toàn quyền quản trị tập trung 21 Công ty tỉnh thành, 110 Showroom, Kế hoạch/Báo cáo Khối Bán Lẻ, Kho xe Nội bộ & Phân quyền tài khoản.'
+      },
+      REGION_ADMIN: {
+        badge: 'QUẢN TRỊ MIỀN',
+        badgeCls: 'badge-blue',
+        title: `Hướng dẫn sử dụng — Quản trị ${user?.companyId === 'REGION_NORTH' ? 'Miền Bắc (10 Công ty)' : 'Miền Nam (11 Công ty)'}`,
+        desc: 'Theo dõi tổng hợp Dashboard, Báo cáo 25 cột, Lợi nhuận gộp, Bảng kê & Kho xe Nội bộ của các Công ty thuộc Miền quản lý.'
+      },
+      COMPANY_ADMIN: {
+        badge: 'QUẢN TRỊ CÔNG TY',
+        badgeCls: 'badge-green',
+        title: `Hướng dẫn sử dụng — Quản trị Công ty${co ? ` (${co.name})` : ''}`,
+        desc: 'Quản lý toàn bộ hoạt động kinh doanh xe QSD của Công ty: Dashboard, Báo cáo, Giao chỉ tiêu Showroom, Nhập KH, Lợi nhuận gộp & Kho xe Nội bộ.'
+      },
+      COMPANY_SUB: {
+        badge: 'TÀI KHOẢN TVBH',
+        badgeCls: 'badge-amber',
+        title: `Hướng dẫn sử dụng — Tài khoản Tư vấn bán hàng (TVBH)`,
+        desc: 'Dành cho TVBH nhập liệu thông tin khách hàng, chọn xe tồn kho hiện hữu, chốt BOOKING và chăm sóc khách hàng quá 10 ngày.'
+      }
+    }[effectiveRole] || {
+      badge: 'NGƯỜI DÙNG',
+      badgeCls: 'badge-blue',
+      title: 'Hướng dẫn sử dụng hệ thống',
+      desc: ''
+    };
+
+    const tvbhSections = `
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">1. Nhập thông tin Khách hàng mới &amp; Chọn luồng giao dịch</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ol style="margin:0;padding-left:20px">
+            <li>Bấm nút <strong>+ Nhập khách hàng</strong> (hoặc <strong>+ Thêm hồ sơ KH mới</strong>).</li>
+            <li>Điền đầy đủ <strong>Showroom quản lý</strong>, <strong>Ngày tiếp xúc đầu</strong>, <strong>Họ tên khách hàng</strong>, <strong>Số điện thoại</strong>.</li>
+            <li>Chọn đúng <strong>Nhu cầu Khách hàng</strong> (4 luồng): <code>1. BÁN XE QSD - MUA XE MỚI</code>, <code>2. BÁN XE QSD - KHÔNG MUA XE MỚI/QSD</code>, <code>3. BÁN XE QSD - MUA XE QSD</code>, <code>4. MUA XE QSD</code>.</li>
+            <li>Chọn <strong>Hình thức giao dịch</strong> (tự động lọc theo nhu cầu):
+              <ul>
+                <li>Nếu chọn nhóm <code>1.</code>, <code>2.</code>, <code>3.</code> → chỉ chọn <code>1. HÌNH THỨC MUA BÁN</code> hoặc <code>2. HÌNH THỨC KÝ GỬI</code>.</li>
+                <li>Nếu chọn <code>4. MUA XE QSD</code> → chọn <code>1. BÁN XE NỘI BỘ</code>, <code>2. BÁN XE KÝ GỬI</code> hoặc <code>3. BÁN XE MUA NGOÀI</code>.</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">2. Chọn xe từ TỒN KHO HIỆN HỮU &amp; Chọn Màu xe</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li>Khi chọn <code>4. MUA XE QSD</code> + <code>1. BÁN XE NỘI BỘ</code>: ô <strong>TỒN KHO HIỆN HỮU</strong> chỉ hiển thị các <strong>xe QSD nội bộ chưa có khách</strong> của Công ty, mặc định <code>Nguồn xe = XE QSD NỘI BỘ</code>.</li>
+            <li>Các trường hợp khác: ô <strong>TỒN KHO HIỆN HỮU</strong> hiển thị xe tồn kho mua ngoài của Công ty, mặc định <code>Nguồn xe = XE MUA NGOÀI</code>.</li>
+            <li>Khi chọn 1 xe trong tồn kho: <strong>Thương hiệu, Loại xe, Phiên bản, Năm SX, Màu xe, Số khung</strong> sẽ tự động điền. Nếu khách tìm xe chưa có trong kho, chọn <strong>Xe khác</strong> để tự nhập tay.</li>
+            <li>Trường <strong>Màu xe</strong> tự động lọc đúng bảng màu chính hãng (kèm tên tiếng Anh &amp; mã màu sơn) theo Thương hiệu và Loại xe đã chọn.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">3. Quy tắc bắt buộc khi chốt trạng thái BOOKING</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li><strong>Mục 2 — Khách hàng BÁN xe QSD:</strong> Khi chọn trạng thái hiện tại là <code>BOOKING</code>, bắt buộc nhập đủ <strong>Số khung (VIN)</strong>, <strong>Giá mua vào / ký gửi (&gt; 0)</strong> và <strong>Ngày mua vào</strong> mới bấm <strong>Lưu</strong> được. <em>(Trạng thái KHQT, GDTD không bắt buộc số khung).</em></li>
+            <li><strong>Mục 3 — Khách hàng MUA xe QSD:</strong> Khi chọn trạng thái hiện tại là <code>BOOKING</code>, bắt buộc nhập đủ <strong>Số khung (VIN)</strong> và <strong>Giá bán XHĐ (&gt; 0)</strong> mới bấm <strong>Lưu</strong> được.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">4. Chăm sóc khách hàng quá 10 ngày &amp; Tìm kiếm</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li>Ngay đầu màn hình có 2 thẻ cảnh báo: <strong>KH MUA XE (quá 10 ngày chưa chăm sóc)</strong> và <strong>KH BÁN XE (quá 10 ngày chưa chăm sóc)</strong> (tính theo <code>Ngày hiện tại - Ngày tiếp xúc cuối &gt; 10 ngày</code>, tự loại trừ khách đã BOOKING/FAIL/XHĐ).</li>
+            <li>Bấm vào thẻ → bấm <strong>Chăm sóc</strong> ở dòng khách hàng → cập nhật &amp; bấm <strong>Lưu</strong>. Hệ thống tự động cập nhật <strong>Ngày tiếp xúc cuối = hôm nay</strong>.</li>
+            <li>Thanh tìm kiếm hỗ trợ gõ <strong>có dấu hoặc không dấu</strong> theo Tên KH, SĐT, Showroom, Số khung, Biển số. Tài khoản TVBH chỉ xem &amp; sửa khách hàng do chính mình nhập.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+
+    const companySections = `
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">1. Dashboard Quản trị &amp; Theo dõi Tồn kho / Chăm sóc KH</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li>Chọn bộ lọc <strong>Năm</strong> và <strong>Tháng</strong> (hoặc <code>Tất cả tháng</code>) để xem KPI Mua vào (KHĐ), Bán ra (XHĐ), Lợi nhuận gộp, Thực hiện kỳ trước, <strong>TỒN KHO</strong> (chi tiết Mua ngoài/ký gửi &amp; Xe nội bộ theo từng thương hiệu) và biểu đồ cột + đường theo Showroom.</li>
+            <li>Bấm vào 2 thẻ <strong>KH MUA XE / KH BÁN XE (quá 10 ngày chưa chăm sóc)</strong> để rà soát danh sách khách hàng quá hạn của toàn Công ty.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">2. Báo cáo (25 cột, Kế hoạch &amp; Thực hiện) và Giao Chỉ tiêu Showroom</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li><strong>Tab Báo cáo:</strong> Bấm <code>▸</code> ở dòng Thương hiệu để mở rộng từng Dòng xe; nhấp vào ô <strong>Dự kiến TH</strong> trên dòng xe để nhập dự kiến theo từng Showroom (tự cộng lên Công ty &amp; Khối Bán Lẻ).</li>
+            <li><strong>Tab Chỉ tiêu:</strong> Chọn <strong>Năm</strong>, <strong>Showroom</strong>, <strong>Tháng</strong> → nhập chỉ tiêu Mua/Bán từng dòng xe → bấm <strong>Lưu chỉ tiêu</strong> để tự động cộng dồn lên Kế hoạch năm của Công ty.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">3. Lợi nhuận gộp, Bảng kê Mua bán &amp; Kho xe QSD Nội bộ</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li><strong>Lợi nhuận gộp &amp; Bảng kê mua bán:</strong> Dùng bộ lọc <strong>Năm</strong>, <strong>Tháng</strong>, <strong>Nguồn xe</strong>, <strong>Trạng thái</strong>, <strong>Loại xe</strong> và khung tìm kiếm tiếng Việt (có dấu/không dấu) để tra cứu nhanh, hỗ trợ Xuất CSV.</li>
+            <li><strong>Kho xe QSD Nội bộ:</strong> Xem danh sách xe nội bộ của Công ty, đổi trực tiếp cột <strong>Tình trạng đăng Website</strong> (<code>CHƯA ĐĂNG</code> ↔ <code>ĐÃ ĐĂNG</code>), thêm/sửa xe nội bộ. Khi bán XHĐ xe nội bộ trong mục Nhập KH, hệ thống tự động trừ kho và cộng vào chỉ tiêu Xe QSD Nội bộ.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+
+    const regionSections = `
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">1. Giám sát toàn Miền &amp; Chuyển nhanh vào từng Công ty</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li><strong>Dashboard Quản trị &amp; Báo cáo:</strong> Xem tổng hợp 10 Công ty Phía Bắc (hoặc 11 Công ty Phía Nam) theo Thương hiệu, Dòng xe và từng Công ty.</li>
+            <li><strong>Lợi nhuận gộp, Bảng kê &amp; Kho xe QSD Nội bộ:</strong> Lọc xem toàn Miền hoặc chọn riêng 1 Công ty trong Miền.</li>
+            <li><strong>Thao tác tại Công ty:</strong> Dùng ô chọn <strong>Vào giao diện Công ty</strong> ở thanh Menu bên trái để kiểm tra chi tiết từng Công ty trong Miền, sau đó bấm <strong>← Quay lại Cổng Miền</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+
+    const adminSections = `
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">1. Báo cáo Tổng hợp, Xuất Báo cáo &amp; Kéo Kế hoạch</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li><strong>Tab Báo cáo:</strong> Xem 6 báo cáo toàn Khối Bán Lẻ (2025–2027). Bấm nút <strong>📤 XUẤT BÁO CÁO</strong> để ghi đè toàn bộ 6 báo cáo sang tab <code>BAO_CAO_TAP_DOAN</code> trên Google Sheet Tổng.</li>
+            <li>Ở tab <strong>Kế hoạch 2026 / 2027</strong>: có thể kéo kế hoạch từ Google Sheet (<code>BW:DE</code>) hoặc bấm <strong>📤 Tải file Excel (.xlsx)</strong>.</li>
+            <li><strong>Tab Chỉ tiêu:</strong> Giao và theo dõi tiến độ chỉ tiêu Mua/Bán cho tất cả 21 Công ty &amp; từng Showroom.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">2. Quản lý Kho xe QSD Nội bộ (Import từ CUNG ỨNG BÁN HÀNG)</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li>Vào tab <strong>Kho xe QSD Nội bộ</strong> → dán Link Google Sheet chứa tab <code>CUNG ỨNG BÁN HÀNG</code> → bấm <strong>📥 Import xe Nội bộ (Chưa có khách)</strong> (hoặc tải file Excel <code>.xlsx</code>). Hệ thống tự lọc các xe <code>XE QSD NỘI BỘ</code> + <code>Chưa có khách</code> và không ghi đè mất xe cũ/xe đã bán.</li>
+            <li>Có thể bấm <strong>+ Thêm xe nội bộ</strong> để nhập tay xe phát sinh mới hoặc sửa trực tiếp cột <strong>Tình trạng đăng Website</strong>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">3. Quản lý Tài khoản &amp; Đồng bộ Sheet Tổng / 21 Công ty</h2></div>
+        <div class="panel-body" style="line-height:1.7;font-size:13.5px">
+          <ul style="margin:0;padding-left:20px">
+            <li><strong>Quản lý Tài khoản:</strong> Phê duyệt yêu cầu đăng ký <code>@thaco.com.vn</code>, cấp nhanh 4 loại tài khoản (<code>Admin</code>, <code>Quản trị Miền</code>, <code>Quản trị Công ty</code>, <code>TVBH</code>), đổi mật khẩu, khóa hoặc xóa tài khoản.</li>
+            <li><strong>Sheet Tổng &amp; 21 Cty:</strong> Cấu hình Link Sheet Tổng, Apps Script URL, khóa bảo mật <code>API_SECRET_KEY</code>. Chọn chế độ import <code>Chỉ sheet DATA KH</code> (tự dọn sạch hồ sơ import cũ trùng lặp trong năm đang chọn), <code>Chỉ sheet BÁO CÁO</code> (đọc vùng <code>BW:DE</code> xếp dọc Tổng + N Showroom), hoặc tải file <strong>📤 Excel KH</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+
+    let bodyHtml = tvbhSections;
+    if (effectiveRole === 'ADMIN') bodyHtml = adminSections + companySections + tvbhSections;
+    else if (effectiveRole === 'REGION_ADMIN') bodyHtml = regionSections + companySections;
+    else if (effectiveRole === 'COMPANY_ADMIN') bodyHtml = companySections + tvbhSections;
+
+    return `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+              <span class="badge ${roleMeta.badgeCls}">${esc(roleMeta.badge)}</span>
+              <h2 class="panel-title" style="margin:0">${esc(roleMeta.title)}</h2>
+            </div>
+            <p class="muted">${esc(roleMeta.desc)}</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / Lưu PDF</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px">${bodyHtml}</div>
+    `;
+  }
+
   // ---------- LEAD MODAL ----------
   function fillSelect(id, options) {
     const el = document.getElementById(id);
     if (el) el.innerHTML = options.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
+  }
+
+  function resolveModelColors(brand, model) {
+    const state = window.AppStore.getState();
+    const md = state.masterData || {};
+    const b = String(brand || '').trim().toUpperCase();
+    const m = String(model || '').trim().toUpperCase();
+    const mc = md.modelColors || {};
+    const bc = md.brandColors || {};
+    if (b && m) {
+      const exactKey = `${b}:${m}`;
+      if (mc[exactKey]) return mc[exactKey];
+      const compactM = m.replace(/\s+/g, '');
+      for (const [k, list] of Object.entries(mc)) {
+        const [kb, km] = k.split(':');
+        if (kb !== b) continue;
+        if (m.includes(km) || compactM.includes(km.replace(/\s+/g, ''))) return list;
+      }
+    }
+    if (b && bc[b]) return bc[b];
+    return md.colors || [];
+  }
+
+  const BRAND_COLOR_LABELS = {
+    KIA: {
+      'TRẮNG': 'TRẮNG — Glacial White Pearl / Clear White',
+      'ĐEN': 'ĐEN — Aurora Black Pearl',
+      'ĐỎ': 'ĐỎ — Runway Red / Sunset Red',
+      'XÁM': 'XÁM — Steel Gray / Mineral Gray',
+      'BẠC': 'BẠC — Silky Silver',
+      'XANH': 'XANH — Mineral Blue / Astra Blue',
+      'XANH DƯƠNG': 'XANH DƯƠNG — Alice Blue',
+      'XANH ĐẬM': 'XANH ĐẬM — Deep Chroma Blue',
+      'XANH RÊU': 'XANH RÊU — Jungle Wood Green',
+      'XANH LÁ': 'XANH LÁ — Lime Light',
+      'VÀNG': 'VÀNG — Honey Bee Yellow',
+      'CAM': 'CAM — Orange',
+      'VÀNG ĐEN': 'VÀNG ĐEN — Two-Tone (Nóc Đen)'
+    },
+    MAZDA: {
+      'ĐỎ': 'ĐỎ — Soul Red Crystal (46V)',
+      'XÁM': 'XÁM — Machine Gray (46G)',
+      'TRẮNG': 'TRẮNG — Snowflake White Pearl (25D)',
+      'ĐEN': 'ĐEN — Jet Black (41W)',
+      'XANH': 'XANH — Deep Crystal Blue (42M)',
+      'XÁM XANH': 'XÁM XANH — Polymetal Gray (47C)',
+      'XÁM AERO': 'XÁM AERO — Aero Gray Metallic (52C)',
+      'VÀNG CÁT': 'VÀNG CÁT — Platinum Quartz Metallic (47S)',
+      'NÂU': 'NÂU — Titanium Flash (42S)'
+    },
+    PEUGEOT: {
+      'TRẮNG': 'TRẮNG — Pearl White (N9)',
+      'ĐEN': 'ĐEN — Perla Nera Black (9V)',
+      'XÁM': 'XÁM — Platinum Grey (VL)',
+      'ĐỎ': 'ĐỎ — Ultimate Red / Elixir Red (F3)',
+      'XANH': 'XANH — Obsession Blue (3E)',
+      'CAM': 'CAM — Orange Fusion (EV)',
+      'NÂU': 'NÂU — Rich Oak / Bronze'
+    },
+    BMW: {
+      'TRẮNG': 'TRẮNG — Alpine White (300) / Mineral White (A96)',
+      'ĐEN': 'ĐEN — Black Sapphire Metallic (475)',
+      'XÁM': 'XÁM — Skyscraper Grey (C4W) / Sophisto Grey (A90)',
+      'XANH': 'XANH — Phytonic Blue (C1M) / M Portimao Blue (C31)',
+      'BẠC': 'BẠC — Glacier Silver (A83)',
+      'NÂU': 'NÂU — Sparkling Brown (B53)'
+    },
+    MINI: {
+      'ĐỎ': 'ĐỎ — Chili Red (851)',
+      'XANH RÊU': 'XANH RÊU — British Racing Green (C3B)',
+      'XANH': 'XANH — Island Blue (C2M)',
+      'TRẮNG': 'TRẮNG — Pepper White (850) / Nanuk White',
+      'ĐEN': 'ĐEN — Midnight Black (A94)',
+      'XÁM': 'XÁM — Rooftop Grey (B47)',
+      'BẠC': 'BẠC — Melting Silver (C2K)',
+      'VÀNG': 'VÀNG — Zesty Yellow'
+    }
+  };
+
+  function getColorDisplayLabel(colorVal, brand) {
+    const up = String(colorVal || '').trim().toUpperCase();
+    const br = String(brand || '').trim().toUpperCase();
+    if (br && BRAND_COLOR_LABELS[br] && BRAND_COLOR_LABELS[br][up]) {
+      return BRAND_COLOR_LABELS[br][up];
+    }
+    return colorVal;
+  }
+
+  function populateColorSelect(selectId, currentVal, brand, model) {
+    const el = document.getElementById(selectId);
+    if (!el) return;
+    const colors = resolveModelColors(brand, model);
+    const cur = String(currentVal || '').trim();
+    const curUp = cur.toUpperCase();
+    const matched = colors.find((c) => c.toUpperCase() === curUp);
+    const opts = ['<option value="">-- Chọn màu xe --</option>'];
+    colors.forEach((c) => opts.push(`<option value="${esc(c)}">${esc(getColorDisplayLabel(c, brand))}</option>`));
+    // Giữ nguyên màu sắc thực tế của xe tồn kho / dữ liệu cũ nếu nằm ngoài bảng màu hãng
+    if (cur && !matched) {
+      opts.push(`<option value="${esc(cur)}">${esc(getColorDisplayLabel(cur, brand))}</option>`);
+    }
+    el.innerHTML = opts.join('');
+    el.value = matched || cur || '';
   }
 
   function populateModelSelect(brand, selectId, currentVal) {
@@ -2393,6 +2895,12 @@
 
   let modalInventoryMap = new Map();
 
+  function isInternalSaleFlowSelected() {
+    const cType = String(document.getElementById('f-customerType')?.value || '').trim();
+    const tForm = String(document.getElementById('f-transactionForm')?.value || '').toUpperCase();
+    return cType.startsWith('4.') && tForm.includes('NỘI BỘ');
+  }
+
   function setBuyVehicleFieldsLocked(locked) {
     ['f-buy-brand', 'f-buy-model', 'f-buy-version', 'f-buy-year', 'f-buy-color'].forEach((id) => {
       const el = document.getElementById(id);
@@ -2407,16 +2915,57 @@
     const state = window.AppStore.getState();
     const el = document.getElementById('f-buy-inventoryPick');
     if (!el) return [];
+    const internalMode = isInternalSaleFlowSelected();
+    modalInventoryMap = new Map();
+
+    if (internalMode) {
+      const inv = window.Analytics.computeAvailableInternalCars(state.leads || [], state.internalInventory || [], companyId);
+      const opts = [
+        '<option value="">-- Chọn xe QSD Nội bộ đang có (hoặc chọn Xe khác) --</option>',
+        '<option value="__OTHER__">✏ Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
+      ];
+      if (inv.available.length) {
+        opts.push(`<optgroup label="Xe QSD Nội bộ chưa có khách (${inv.available.length} xe)">`);
+        inv.available.forEach((c) => {
+          const item = {
+            id: c.id,
+            isInternalCar: true,
+            brand: c.brand || '',
+            model: c.model || '',
+            version: c.version || '',
+            year: c.year || '',
+            color: c.color || '',
+            vin: c.vinOrPlate || '',
+            webPrice: Number(c.webPrice || 0),
+            webStatus: c.webStatus || ''
+          };
+          modalInventoryMap.set(c.id, item);
+          const label = [
+            `${c.brand || ''} ${c.model || ''}`.trim() || 'Xe QSD Nội bộ',
+            c.version || '',
+            c.year ? `Đời ${c.year}` : '',
+            c.color ? `Màu ${c.color}` : '',
+            c.vinOrPlate ? `SK/BS: ${c.vinOrPlate}` : '',
+            c.webStatus === 'ĐÃ ĐĂNG' ? 'Đã đăng Web' : 'Chưa đăng Web'
+          ].filter(Boolean).join(' · ');
+          opts.push(`<option value="${esc(c.id)}">${esc(label)}</option>`);
+        });
+        opts.push('</optgroup>');
+      }
+      el.innerHTML = opts.join('');
+      el.value = preselectVal || '';
+      return inv.available;
+    }
+
     const todayIso = new Date().toISOString().slice(0, 10);
     const coLeads = (state.leads || []).filter((l) => l.companyId === companyId);
     const inv = window.Analytics.computeInventoryCars(state.leads || [], coLeads, todayIso);
-    modalInventoryMap = new Map();
     const opts = [
       '<option value="">-- Chọn xe tồn kho hiện hữu (hoặc chọn Xe khác) --</option>',
       '<option value="__OTHER__">✏ Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
     ];
     if (inv.cars.length) {
-      opts.push(`<optgroup label="Xe đang tồn kho (${inv.cars.length} xe)">`);
+      opts.push(`<optgroup label="Xe đang tồn kho mua ngoài (${inv.cars.length} xe)">`);
       inv.cars.forEach((c) => {
         modalInventoryMap.set(c.id, c);
         const label = [
@@ -2458,17 +3007,19 @@
         yearEl.value = yr;
       }
       const colorEl = document.getElementById('f-buy-color');
-      if (colorEl) colorEl.value = clr;
+      if (colorEl) populateColorSelect('f-buy-color', clr, br, md);
 
       const vinEl = document.getElementById('f-buy-vin');
       if (vinEl && car.vin && car.vin !== '—') vinEl.value = car.vin;
 
-      const costEl = document.getElementById('f-buy-costPrice');
-      const totalCost = (Number(car.buyPrice) || 0) + (Number(car.refurbishCost) || 0);
-      if (costEl && totalCost > 0 && !Number(costEl.value)) costEl.value = totalCost;
+      if (!car.isInternalCar) {
+        const costEl = document.getElementById('f-buy-costPrice');
+        const totalCost = (Number(car.buyPrice) || 0) + (Number(car.refurbishCost) || 0);
+        if (costEl && totalCost > 0 && !Number(costEl.value)) costEl.value = totalCost;
+      }
 
       const srcEl = document.getElementById('f-buy-sourceType');
-      if (srcEl) srcEl.value = 'XE MUA NGOÀI';
+      if (srcEl) srcEl.value = car.isInternalCar ? 'XE QSD NỘI BỘ' : 'XE MUA NGOÀI';
 
       setBuyVehicleFieldsLocked(true);
       return;
@@ -2501,11 +3052,34 @@
     if (el) el.value = currentVal || '';
   }
 
+  function syncBookingRequiredHints() {
+    const sellSec = document.getElementById('sec-sell-used');
+    const sellVisible = sellSec && !sellSec.hidden;
+    const sellBooked = sellVisible && String(document.getElementById('f-sell-statusLast')?.value || '').trim().toUpperCase() === 'BOOKING';
+    ['f-sell-vin', 'f-sell-buyPrice', 'f-sell-buyDate'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.required = sellBooked;
+      el.style.borderColor = sellBooked ? '#d97706' : '';
+    });
+
+    const buySec = document.getElementById('sec-buy-used');
+    const buyVisible = buySec && !buySec.hidden;
+    const buyBooked = buyVisible && String(document.getElementById('f-buy-statusLast')?.value || '').trim().toUpperCase() === 'BOOKING';
+    ['f-buy-vin', 'f-buy-invoicePrice'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.required = buyBooked;
+      el.style.borderColor = buyBooked ? '#d97706' : '';
+    });
+  }
+
   function updateVisibleSections() {
     const type = document.getElementById('f-customerType').value;
     document.getElementById('sec-sell-used').hidden = !(type.startsWith('1.') || type.startsWith('2.') || type.startsWith('3.'));
     document.getElementById('sec-buy-used').hidden = !(type.startsWith('3.') || type.startsWith('4.'));
     document.getElementById('sec-buy-new').hidden = !type.startsWith('1.');
+    syncBookingRequiredHints();
   }
 
   function updateForecastModalSummary() {
@@ -2595,7 +3169,8 @@
     fillSelect('f-buy-statusFirst', [{ v: '', t: '-- Chọn --' }, ...md.buyUsedStatuses.map((x) => ({ v: x, t: x }))]);
     fillSelect('f-buy-statusLast', [{ v: '', t: '-- Chọn --' }, ...md.buyUsedStatuses.map((x) => ({ v: x, t: x }))]);
     fillSelect('f-new-statusLast', [{ v: '', t: '-- Chọn --' }, ...md.buyNewStatuses.map((x) => ({ v: x, t: x }))]);
-    document.getElementById('dl-colors').innerHTML = md.colors.map((c) => `<option value="${esc(c)}"></option>`).join('');
+    populateColorSelect('f-sell-color', '');
+    populateColorSelect('f-buy-color', '');
 
     const form = document.getElementById('lead-form');
     form.reset();
@@ -2633,7 +3208,7 @@
       populateModelSelect(s.brand, 'f-sell-model', s.model || '');
       populateVersionSelect(s.brand, s.model || '', 'f-sell-version', s.version || '');
       document.getElementById('f-sell-year').value = s.year || '';
-      document.getElementById('f-sell-color').value = s.color || '';
+      populateColorSelect('f-sell-color', s.color || '', s.brand || '', s.model || '');
       document.getElementById('f-sell-odo').value = s.odo || '';
       document.getElementById('f-sell-plate').value = s.plate || '';
       document.getElementById('f-sell-vin').value = s.vin || '';
@@ -2649,9 +3224,14 @@
 
       const b = l.buyUsed || {};
       const invCars = populateBuyInventorySelect(co.id, '');
-      const matchedInv = (b.inventoryLeadId && modalInventoryMap.has(b.inventoryLeadId))
-        ? b.inventoryLeadId
-        : (b.vin ? (invCars.find((c) => c.vin && c.vin.toUpperCase() === b.vin.toUpperCase())?.id || '') : '');
+      const matchedInv = (b.internalCarId && modalInventoryMap.has(b.internalCarId))
+        ? b.internalCarId
+        : ((b.inventoryLeadId && modalInventoryMap.has(b.inventoryLeadId))
+          ? b.inventoryLeadId
+          : (b.vin ? (invCars.find((c) => {
+              const cv = c.vin || c.vinOrPlate || '';
+              return cv && cv.toUpperCase() === b.vin.toUpperCase();
+            })?.id || '') : ''));
       const pickVal = matchedInv || ((b.brand || b.model || b.version || b.year || b.color) ? '__OTHER__' : '');
       document.getElementById('f-buy-inventoryPick').value = pickVal;
 
@@ -2660,7 +3240,7 @@
       populateVersionSelect(b.brand, b.model || '', 'f-buy-version', b.version || '');
       document.getElementById('f-buy-sourceType').value = b.sourceType || '';
       document.getElementById('f-buy-year').value = b.year || '';
-      document.getElementById('f-buy-color').value = b.color || '';
+      populateColorSelect('f-buy-color', b.color || '', b.brand || '', b.model || '');
       document.getElementById('f-buy-vin').value = b.vin || '';
       setBuyVehicleFieldsLocked(Boolean(matchedInv));
       document.getElementById('f-buy-costPrice').value = b.costPrice || '';
@@ -2702,6 +3282,44 @@
 
   async function handleLeadSubmit(e) {
     e.preventDefault();
+    const sellSec = document.getElementById('sec-sell-used');
+    if (sellSec && !sellSec.hidden && String(document.getElementById('f-sell-statusLast')?.value || '').trim().toUpperCase() === 'BOOKING') {
+      const sellVin = document.getElementById('f-sell-vin').value.trim();
+      const sellBuyPrice = Number(document.getElementById('f-sell-buyPrice').value) || 0;
+      const sellBuyDate = document.getElementById('f-sell-buyDate').value;
+      if (!sellVin) {
+        toast('Mục KH BÁN xe QSD đang chọn BOOKING: Bắt buộc nhập Số khung (VIN).', 'error');
+        document.getElementById('f-sell-vin').focus();
+        return;
+      }
+      if (sellBuyPrice <= 0) {
+        toast('Mục KH BÁN xe QSD đang chọn BOOKING: Bắt buộc nhập Giá mua vào / ký gửi (> 0).', 'error');
+        document.getElementById('f-sell-buyPrice').focus();
+        return;
+      }
+      if (!sellBuyDate) {
+        toast('Mục KH BÁN xe QSD đang chọn BOOKING: Bắt buộc nhập Ngày mua vào.', 'error');
+        document.getElementById('f-sell-buyDate').focus();
+        return;
+      }
+    }
+
+    const buySec = document.getElementById('sec-buy-used');
+    if (buySec && !buySec.hidden && String(document.getElementById('f-buy-statusLast')?.value || '').trim().toUpperCase() === 'BOOKING') {
+      const buyVin = document.getElementById('f-buy-vin').value.trim();
+      const buyInvoicePrice = Number(document.getElementById('f-buy-invoicePrice').value) || 0;
+      if (!buyVin) {
+        toast('Mục KH MUA xe QSD đang chọn BOOKING: Bắt buộc nhập Số khung (VIN).', 'error');
+        document.getElementById('f-buy-vin').focus();
+        return;
+      }
+      if (buyInvoicePrice <= 0) {
+        toast('Mục KH MUA xe QSD đang chọn BOOKING: Bắt buộc nhập Giá bán XHĐ (> 0).', 'error');
+        document.getElementById('f-buy-invoicePrice').focus();
+        return;
+      }
+    }
+
     const id = document.getElementById('f-id').value;
     const companyId = document.getElementById('f-companyId').value;
     const payload = {
@@ -2734,9 +3352,16 @@
         note: document.getElementById('f-sell-note').value.trim()
       },
       buyUsed: {
-        inventoryLeadId: (document.getElementById('f-buy-inventoryPick')?.value && document.getElementById('f-buy-inventoryPick').value !== '__OTHER__')
-          ? document.getElementById('f-buy-inventoryPick').value
-          : '',
+        internalCarId: (() => {
+          const pv = document.getElementById('f-buy-inventoryPick')?.value || '';
+          const picked = modalInventoryMap.get(pv);
+          return (picked && picked.isInternalCar) ? pv : '';
+        })(),
+        inventoryLeadId: (() => {
+          const pv = document.getElementById('f-buy-inventoryPick')?.value || '';
+          const picked = modalInventoryMap.get(pv);
+          return (picked && !picked.isInternalCar) ? pv : '';
+        })(),
         brand: document.getElementById('f-buy-brand').value,
         model: document.getElementById('f-buy-model').value.trim(),
         version: document.getElementById('f-buy-version').value.trim(),
@@ -2972,6 +3597,8 @@
       else if (!isRegionAdmin && ui.adminTab === 'targets') root.innerHTML = renderTargetsView(state, user);
       else if (ui.adminTab === 'profit') root.innerHTML = renderAdminProfitView(state, scopedLeads);
       else if (ui.adminTab === 'ledger') root.innerHTML = renderAdminLedgerView(state, scopedLeads);
+      else if (ui.adminTab === 'internalInv') root.innerHTML = renderInternalInventoryView(state, user);
+      else if (ui.adminTab === 'guide') root.innerHTML = renderUserGuideView(state, user);
       else if (isGlobalAdmin && ui.adminTab === 'users') root.innerHTML = renderAdminUsersView(state);
       else if (isGlobalAdmin && ui.adminTab === 'settings') {
         root.innerHTML = renderAdminSettingsView(state);
@@ -2981,7 +3608,9 @@
       }
     } else {
       const co = getActiveCompany(state);
-      if (user.role === 'COMPANY_SUB' || ui.companyTab === 'entry') {
+      if (ui.companyTab === 'guide') {
+        root.innerHTML = renderUserGuideView(state, user);
+      } else if (user.role === 'COMPANY_SUB' || ui.companyTab === 'entry') {
         root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
       } else if (ui.companyTab === 'dashboard') {
         root.innerHTML = renderDashboardView(state, false);
@@ -2989,6 +3618,8 @@
         root.innerHTML = renderTargetsView(state, user);
       } else if (ui.companyTab === 'profit') {
         root.innerHTML = renderAdminProfitView(state, scopedLeads);
+      } else if (ui.companyTab === 'internalInv') {
+        root.innerHTML = renderInternalInventoryView(state, user);
       } else {
         root.innerHTML = renderCompanyReportView(state, co);
       }
@@ -3331,6 +3962,112 @@
       });
     }
 
+    const icSearchEl = document.getElementById('internal-search');
+    if (icSearchEl) {
+      icSearchEl.addEventListener('input', (e) => {
+        ui.filters.internalSearch = e.target.value;
+        render();
+        const f = document.getElementById('internal-search');
+        if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      });
+    }
+    const icCompEl = document.getElementById('internal-filter-company');
+    if (icCompEl) icCompEl.addEventListener('change', (e) => { ui.filters.internalCompany = e.target.value; render(); });
+    const icWebEl = document.getElementById('internal-filter-web');
+    if (icWebEl) icWebEl.addEventListener('change', (e) => { ui.filters.internalWebStatus = e.target.value; render(); });
+
+    const btnImportIc = document.getElementById('btn-import-internal-sheet');
+    if (btnImportIc) btnImportIc.addEventListener('click', async () => {
+      const url = document.getElementById('ic-sheet-url')?.value.trim();
+      const orig = btnImportIc.textContent;
+      btnImportIc.disabled = true;
+      btnImportIc.textContent = '⏳ Đang lọc & import...';
+      try {
+        const res = await window.SheetSync.importInternalInventoryFromGoogleSheet(url);
+        toast(`Đã import ${res.matchedRows} xe QSD Nội bộ (Chưa có khách): +${res.added} mới, cập nhật ${res.updated}!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        btnImportIc.disabled = false;
+        btnImportIc.textContent = orig;
+      }
+    });
+
+    const icExcelInp = document.getElementById('ic-excel-upload');
+    if (icExcelInp) icExcelInp.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+        const res = await window.SheetSync.importInternalInventoryFromExcelFile(file);
+        toast(`Đã import ${res.matchedRows} xe QSD Nội bộ (Chưa có khách): +${res.added} mới, cập nhật ${res.updated}!`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        icExcelInp.value = '';
+      }
+    });
+
+    document.querySelectorAll('[data-ic-web-status]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        window.AppStore.updateInternalCar(sel.dataset.icWebStatus, { webStatus: sel.value });
+        toast(`Đã cập nhật tình trạng Website: ${sel.value}`, 'success');
+      });
+    });
+
+    const openIcModal = (carId) => {
+      const md = state.masterData;
+      const curUser = getCurrentUser();
+      const co = getActiveCompany(state);
+      const isGlobal = !curUser || curUser.role === 'ADMIN';
+      const cos = isGlobal ? (co ? [co] : state.companies) : (co ? [co] : state.companies);
+      fillSelect('ic-companyId', cos.map((c) => ({ v: c.id, t: `${c.code}. ${c.name}` })));
+      fillSelect('ic-brand', [{ v: '', t: '-- Chọn --' }, ...(md.allBrands || md.brands).map((b) => ({ v: b, t: b }))]);
+      const yearOpts = [{ v: '', t: '-- Năm --' }, ...(md.years || []).slice().reverse().map((y) => ({ v: y, t: y }))];
+      fillSelect('ic-year', yearOpts);
+      fillSelect('ic-regYear', yearOpts);
+      populateColorSelect('ic-color', '');
+
+      const form = document.getElementById('internal-car-form');
+      form.reset();
+      if (carId) {
+        const car = (state.internalInventory || []).find((x) => x.id === carId);
+        if (!car) return;
+        document.getElementById('ic-dialog-title').textContent = 'Cập nhật xe QSD Nội bộ';
+        document.getElementById('ic-id').value = car.id;
+        document.getElementById('ic-companyId').value = car.companyId || '';
+        document.getElementById('ic-brand').value = car.brand || '';
+        populateModelSelect(car.brand || '', 'ic-model', car.model || '');
+        populateVersionSelect(car.brand || '', car.model || '', 'ic-version', car.version || '');
+        document.getElementById('ic-year').value = car.year || '';
+        document.getElementById('ic-regYear').value = car.regYear || '';
+        populateColorSelect('ic-color', car.color || '', car.brand || '', car.model || '');
+        document.getElementById('ic-vin').value = car.vinOrPlate || '';
+        document.getElementById('ic-seats').value = car.seats || '';
+        document.getElementById('ic-odo').value = car.odo || '';
+        document.getElementById('ic-webPrice').value = car.webPrice || '';
+        document.getElementById('ic-webStatus').value = car.webStatus || 'CHƯA ĐĂNG';
+        document.getElementById('ic-note').value = car.note || '';
+      } else {
+        document.getElementById('ic-dialog-title').textContent = 'Thêm xe QSD Nội bộ';
+        document.getElementById('ic-id').value = '';
+        if (co) document.getElementById('ic-companyId').value = co.id;
+        populateModelSelect('', 'ic-model', '');
+        populateVersionSelect('', '', 'ic-version', '');
+      }
+      document.getElementById('internal-car-dialog').showModal();
+    };
+
+    const btnAddIc = document.getElementById('btn-add-internal-car');
+    if (btnAddIc) btnAddIc.addEventListener('click', () => openIcModal(null));
+    document.querySelectorAll('[data-edit-ic]').forEach((b) => b.addEventListener('click', () => openIcModal(b.dataset.editIc)));
+    document.querySelectorAll('[data-del-ic]').forEach((b) => b.addEventListener('click', () => {
+      if (confirm('Xóa xe này khỏi Kho xe QSD Nội bộ?')) {
+        window.AppStore.deleteInternalCar(b.dataset.delIc);
+        toast('Đã xóa xe khỏi Kho xe QSD Nội bộ.', 'info');
+      }
+    }));
+
     const expReportSheet = document.getElementById('btn-export-report-sheet');
     if (expReportSheet) expReportSheet.addEventListener('click', async () => {
       const origText = expReportSheet.textContent;
@@ -3462,7 +4199,7 @@
     if (pushAllBtn) pushAllBtn.addEventListener('click', async () => {
       const pending = state.leads.filter((l) => l.syncStatus === 'pending');
       try {
-        await window.SheetSync.pushLeadsToMaster(pending, 'Toàn Tập Đoàn');
+        await window.SheetSync.pushLeadsToMaster(pending, 'Khối Bán Lẻ');
         toast(`Đã đẩy ${pending.length} hồ sơ chờ lên Sheet Tổng!`, 'success');
       } catch (err) {
         toast(err.message, 'error');
@@ -3479,7 +4216,7 @@
       pushForceBtn.disabled = true;
       pushForceBtn.textContent = `⏳ Đang đồng bộ ${state.leads.length} hồ sơ...`;
       try {
-        const res = await window.SheetSync.pushLeadsToMaster(state.leads, 'Toàn Tập Đoàn (Chuẩn hóa)');
+        const res = await window.SheetSync.pushLeadsToMaster(state.leads, 'Khối Bán Lẻ (Chuẩn hóa)');
         toast(`Đã đồng bộ toàn bộ lên DATA_TONG: +${res.inserted || 0} mới, cập nhật ${res.updated || 0} dòng!`, 'success');
       } catch (err) {
         toast(err.message, 'error');
@@ -3890,23 +4627,39 @@
       if (el && curTf && Array.from(el.options).some((o) => o.value === curTf)) {
         el.value = curTf;
       }
+      const cid = document.getElementById('f-companyId')?.value || '';
+      populateBuyInventorySelect(cid, '');
+      setBuyVehicleFieldsLocked(false);
+    });
+    document.getElementById('f-transactionForm').addEventListener('change', () => {
+      const cid = document.getElementById('f-companyId')?.value || '';
+      populateBuyInventorySelect(cid, '');
+      setBuyVehicleFieldsLocked(false);
     });
     document.getElementById('f-buy-inventoryPick').addEventListener('change', (e) => {
       applyBuyInventorySelection(e.target.value, true);
     });
+    document.getElementById('f-sell-statusLast').addEventListener('change', syncBookingRequiredHints);
+    document.getElementById('f-buy-statusLast').addEventListener('change', syncBookingRequiredHints);
     document.getElementById('f-sell-brand').addEventListener('change', (e) => {
       populateModelSelect(e.target.value, 'f-sell-model', '');
       populateVersionSelect(e.target.value, '', 'f-sell-version', '');
+      populateColorSelect('f-sell-color', document.getElementById('f-sell-color')?.value || '', e.target.value, '');
     });
     document.getElementById('f-sell-model').addEventListener('change', (e) => {
-      populateVersionSelect(document.getElementById('f-sell-brand').value, e.target.value, 'f-sell-version', '');
+      const br = document.getElementById('f-sell-brand').value;
+      populateVersionSelect(br, e.target.value, 'f-sell-version', '');
+      populateColorSelect('f-sell-color', document.getElementById('f-sell-color')?.value || '', br, e.target.value);
     });
     document.getElementById('f-buy-brand').addEventListener('change', (e) => {
       populateModelSelect(e.target.value, 'f-buy-model', '');
       populateVersionSelect(e.target.value, '', 'f-buy-version', '');
+      populateColorSelect('f-buy-color', document.getElementById('f-buy-color')?.value || '', e.target.value, '');
     });
     document.getElementById('f-buy-model').addEventListener('change', (e) => {
-      populateVersionSelect(document.getElementById('f-buy-brand').value, e.target.value, 'f-buy-version', '');
+      const br = document.getElementById('f-buy-brand').value;
+      populateVersionSelect(br, e.target.value, 'f-buy-version', '');
+      populateColorSelect('f-buy-color', document.getElementById('f-buy-color')?.value || '', br, e.target.value);
     });
     document.getElementById('f-new-brand').addEventListener('change', (e) => {
       populateModelSelect(e.target.value, 'f-new-model', '');
@@ -3931,6 +4684,45 @@
     document.getElementById('btn-cancel-fc').addEventListener('click', () => document.getElementById('forecast-dialog').close());
     document.getElementById('btn-close-overdue').addEventListener('click', () => document.getElementById('overdue-care-dialog').close());
     document.getElementById('btn-cancel-overdue').addEventListener('click', () => document.getElementById('overdue-care-dialog').close());
+    document.getElementById('btn-close-ic').addEventListener('click', () => document.getElementById('internal-car-dialog').close());
+    document.getElementById('btn-cancel-ic').addEventListener('click', () => document.getElementById('internal-car-dialog').close());
+    document.getElementById('ic-brand').addEventListener('change', (e) => {
+      populateModelSelect(e.target.value, 'ic-model', '');
+      populateVersionSelect(e.target.value, '', 'ic-version', '');
+      populateColorSelect('ic-color', document.getElementById('ic-color')?.value || '', e.target.value, '');
+    });
+    document.getElementById('ic-model').addEventListener('change', (e) => {
+      const br = document.getElementById('ic-brand').value;
+      populateVersionSelect(br, e.target.value, 'ic-version', '');
+      populateColorSelect('ic-color', document.getElementById('ic-color')?.value || '', br, e.target.value);
+    });
+    document.getElementById('internal-car-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('ic-id').value;
+      const payload = {
+        companyId: document.getElementById('ic-companyId').value,
+        brand: document.getElementById('ic-brand').value,
+        model: document.getElementById('ic-model').value,
+        version: document.getElementById('ic-version').value.trim(),
+        year: document.getElementById('ic-year').value.trim(),
+        regYear: document.getElementById('ic-regYear').value.trim(),
+        color: document.getElementById('ic-color').value.trim(),
+        vinOrPlate: document.getElementById('ic-vin').value.trim().toUpperCase(),
+        seats: document.getElementById('ic-seats').value.trim(),
+        odo: document.getElementById('ic-odo').value.trim(),
+        webPrice: Number(document.getElementById('ic-webPrice').value) || 0,
+        webStatus: document.getElementById('ic-webStatus').value,
+        note: document.getElementById('ic-note').value.trim()
+      };
+      if (id) {
+        window.AppStore.updateInternalCar(id, payload);
+        toast('Đã cập nhật xe QSD Nội bộ!', 'success');
+      } else {
+        window.AppStore.addInternalCar(payload);
+        toast('Đã thêm xe QSD Nội bộ mới vào kho!', 'success');
+      }
+      document.getElementById('internal-car-dialog').close();
+    });
     document.getElementById('fc-showroom').addEventListener('change', updateForecastModalSummary);
     document.getElementById('forecast-form').addEventListener('submit', (e) => {
       e.preventDefault();

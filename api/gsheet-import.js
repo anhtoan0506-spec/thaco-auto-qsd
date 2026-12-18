@@ -140,9 +140,22 @@ export async function POST(request) {
   }
   const ssId = match[1];
   const rawMode = String(payload?.sheetMode || 'BOTH').trim().toUpperCase();
-  const sheetMode = ['BOTH', 'DATA_KH', 'BAO_CAO'].includes(rawMode) ? rawMode : 'BOTH';
+  const sheetMode = ['BOTH', 'DATA_KH', 'BAO_CAO', 'INTERNAL_INV'].includes(rawMode) ? rawMode : 'BOTH';
 
   try {
+    if (sheetMode === 'INTERNAL_INV') {
+      const invRes = await fetchSheetCsv(ssId, 'CUNG ỨNG BÁN HÀNG', 'A1:T1000');
+      if (!invRes.ok) {
+        return jsonRes({ ok: false, error: invRes.error }, invRes.status || 502);
+      }
+      return jsonRes({
+        ok: true,
+        spreadsheetId: ssId,
+        sheetMode,
+        rows: invRes.rows
+      });
+    }
+
     let dataKhRows = [];
     if (sheetMode === 'BOTH' || sheetMode === 'DATA_KH') {
       const khRes = await fetchSheetCsv(ssId, 'DATA KH', 'B1:BC3000');

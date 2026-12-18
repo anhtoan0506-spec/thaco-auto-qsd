@@ -321,7 +321,7 @@
       fullName: 'TÀI KHOẢN ADMIN',
       role: 'ADMIN', // ADMIN | COMPANY_MAIN | COMPANY_SUB
       companyId: 'ADMIN',
-      companyName: 'TẬP ĐOÀN THACO AUTO',
+      companyName: 'KHỐI BÁN LẺ',
       status: 'approved', // pending | approved | rejected | locked
       createdAt: new Date().toISOString()
     };
@@ -490,6 +490,12 @@
       }
     });
 
+    if (!Array.isArray(parsed.internalInventory) || !parsed.internalInventory.length) {
+      parsed.internalInventory = Array.isArray(window.INTERNAL_INVENTORY_SEED) ? deepClone(window.INTERNAL_INVENTORY_SEED) : [];
+    }
+    if (parsed.config && !parsed.config.internalInventoryUrl) {
+      parsed.config.internalInventoryUrl = 'https://docs.google.com/spreadsheets/d/1bw7JmHYj3V5AfygYFKXchlDoo7Ba4RU62drxy4Dl9Yc/';
+    }
     return parsed;
   }
 
@@ -518,6 +524,7 @@
       config: {
         masterSheetUrl: base.meta.masterSheetUrl || '',
         masterAppsScriptUrl: base.meta.masterAppsScriptUrl || '',
+        internalInventoryUrl: 'https://docs.google.com/spreadsheets/d/1bw7JmHYj3V5AfygYFKXchlDoo7Ba4RU62drxy4Dl9Yc/',
         apiSecretKey: '',
         autoPushOnSave: true
       },
@@ -526,6 +533,7 @@
       targets: {}, // key: `${year}-${month}:${scopeKey}`
       annualPlans: {}, // key: `${year}:${scopeKey}` -> { buy: [12], sell: [12] }
       showroomPlans: {}, // key: `${year}:${companyId}:${showroom}:${brand}:${model}` -> { buy: [12], sell: [12] }
+      internalInventory: Array.isArray(window.INTERNAL_INVENTORY_SEED) ? deepClone(window.INTERNAL_INVENTORY_SEED) : [],
       users: [defaultAdminUser()],
       leads: [],
       pendingDeletes: [],
@@ -1286,6 +1294,89 @@
       if (IS_CLOUD_MODE && cloudCurrentUser) {
         cloudApi('/api/db-sync', { action: 'clear_all_leads' }).catch((err) => console.warn('Cloud clear warning:', err.message));
       }
+    },
+
+    importInternalInventory(items, sheetUrl) {
+      if (!Array.isArray(state.internalInventory)) state.internalInventory = [];
+      if (sheetUrl && state.config) state.config.internalInventoryUrl = String(sheetUrl).trim();
+      const byVin = new Map();
+      const byFallback = new Map();
+      state.internalInventory.forEach((c, idx) => {
+        const v = String(c.vinOrPlate || '').trim().toUpperCase();
+        if (v) byVin.set(`${c.companyId}|${v}`, idx);
+        const fk = `${c.companyId}|${c.brand}|${c.model}|${c.version}|${c.year}|${c.color}|${c.odo}`.toUpperCase();
+        byFallback.set(fk, idx);
+      });
+
+      let added = 0, updated = 0;
+      (items || []).forEach((it) => {
+        const v = String(it.vinOrPlate || '').trim().toUpperCase();
+        const fk = `${it.companyId}|${it.brand}|${it.model}|${it.version}|${it.year}|${it.color}|${it.odo}`.toUpperCase();
+        const matchIdx = (v && byVin.has(`${it.companyId}|${v}`))
+          ? byVin.get(`${it.companyId}|${v}`)
+          : (byFallback.has(fk) ? byFallback.get(fk) : -1);
+        if (matchIdx !== -1) {
+          const cur = state.internalInventory[matchIdx];
+          state.internalInventory[matchIdx] = {
+            ...cur,
+            ...it,
+            id: cur.id,
+            updatedAt: new Date().toISOString()
+          };
+          updated++;
+        } else {
+          const newId = it.id || `INT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+          const rec = { ...it, id: newId, updatedAt: new Date().toISOString() };
+          const idx = state.internalInventory.length;
+          state.internalInventory.push(rec);
+          if (v) byVin.set(`${rec.companyId}|${v}`, idx);
+          byFallback.set(fk, idx);
+          added++;
+        }
+      });
+      saveState();
+      syncCloudMeta(['internalInventory', 'config']);
+      return { added, updated, total: state.internalInventory.length };
+    },
+
+    addInternalCar(payload) {
+      if (!Array.isArray(state.internalInventory)) state.internalInventory = [];
+      const co = state.companies.find((c) => c.id === payload.companyId);
+      const rec = {
+        ...payload,
+        id: `INT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+        companyName: co ? co.name : (payload.companyName || ''),
+        sourceType: 'XE QSD NỘI BỘ',
+        customerStatus: 'Chưa có khách',
+        updatedAt: new Date().toISOString()
+      };
+      state.internalInventory.unshift(rec);
+      saveState();
+      syncCloudMeta(['internalInventory']);
+      return rec;
+    },
+
+    updateInternalCar(id, patch) {
+      if (!Array.isArray(state.internalInventory)) return null;
+      const idx = state.internalInventory.findIndex((c) => c.id === id);
+      if (idx === -1) return null;
+      const co = patch.companyId ? state.companies.find((c) => c.id === patch.companyId) : null;
+      state.internalInventory[idx] = {
+        ...state.internalInventory[idx],
+        ...patch,
+        ...(co ? { companyName: co.name } : {}),
+        updatedAt: new Date().toISOString()
+      };
+      saveState();
+      syncCloudMeta(['internalInventory']);
+      return state.internalInventory[idx];
+    },
+
+    deleteInternalCar(id) {
+      if (!Array.isArray(state.internalInventory)) return;
+      state.internalInventory = state.internalInventory.filter((c) => c.id !== id);
+      saveState();
+      syncCloudMeta(['internalInventory']);
     },
 
     // ---------- AUTHENTICATION & USER APPROVAL MANAGEMENT ----------
