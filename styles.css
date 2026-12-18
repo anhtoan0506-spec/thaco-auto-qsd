@@ -1863,6 +1863,45 @@ body {
   }
 }
 
+/* THACO AUTO Corporate Logo Placement */
+.auth-logo-pill {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  padding: 6px 14px;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
+.auth-logo-img {
+  height: 22px;
+  width: auto;
+  display: block;
+}
+.brand-logo-wrap {
+  background: #ffffff;
+  padding: 4px 8px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.brand-logo-wrap img {
+  height: 15px;
+  width: auto;
+  display: block;
+}
+.topbar-logo {
+  height: 20px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .topbar-logo {
+    height: 15px;
+  }
+}
+
 
 
 
