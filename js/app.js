@@ -1837,13 +1837,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
       ${adminAllCompaniesHtml}
     `;
@@ -2062,13 +2055,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
     `;
   }
@@ -2354,13 +2340,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
 
       <section class="grid-2-equal">
@@ -2450,13 +2429,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
     `;
   }
@@ -2608,13 +2580,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
     `;
   }
@@ -3546,13 +3511,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
 
       <div class="panel">
@@ -3659,13 +3617,6 @@
             </tbody>
           </table>
         </div>
-        ${hasMore ? `
-          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
-            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
-          </div>
-        ` : ''}
       </div>
     `;
   }
@@ -3692,43 +3643,48 @@
     const scopedLeads = getScopedLeads(state);
     const root = document.getElementById('view-root');
 
-    if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN' || user.role === 'COMPANY_MAIN') && !isAdminActingAsCompany(user)) {
-      const isGlobalAdmin = user.role === 'ADMIN';
-      const isRegionAdmin = user.role === 'REGION_ADMIN';
-      const regionFilter = getRegionFilterForUser(user);
-      const co = (!isGlobalAdmin && !isRegionAdmin) ? getActiveCompany(state) : null;
-      if (ui.adminTab === 'dashboard') root.innerHTML = renderDashboardView(state, isGlobalAdmin, regionFilter);
-      else if (!isGlobalAdmin && !isRegionAdmin && ui.adminTab === 'entry') root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
-      else if (ui.adminTab === 'report') root.innerHTML = (isGlobalAdmin || isRegionAdmin) ? renderAdminReportView(state, user) : renderCompanyReportView(state, co);
-      else if (!isRegionAdmin && ui.adminTab === 'targets') root.innerHTML = renderTargetsView(state, user);
-      else if (ui.adminTab === 'profit') root.innerHTML = renderAdminProfitView(state, scopedLeads);
-      else if (ui.adminTab === 'ledger') root.innerHTML = renderAdminLedgerView(state, scopedLeads);
-      else if (ui.adminTab === 'internalInv') root.innerHTML = renderInternalInventoryView(state, user);
-      else if (ui.adminTab === 'guide') root.innerHTML = renderUserGuideView(state, user);
-      else if (isGlobalAdmin && ui.adminTab === 'users') root.innerHTML = renderAdminUsersView(state);
-      else if (isGlobalAdmin && ui.adminTab === 'settings') {
-        root.innerHTML = renderAdminSettingsView(state);
-        loadGasPreview();
+    try {
+      if ((user.role === 'ADMIN' || user.role === 'REGION_ADMIN' || user.role === 'COMPANY_ADMIN' || user.role === 'COMPANY_MAIN') && !isAdminActingAsCompany(user)) {
+        const isGlobalAdmin = user.role === 'ADMIN';
+        const isRegionAdmin = user.role === 'REGION_ADMIN';
+        const regionFilter = getRegionFilterForUser(user);
+        const co = (!isGlobalAdmin && !isRegionAdmin) ? getActiveCompany(state) : null;
+        if (ui.adminTab === 'dashboard') root.innerHTML = renderDashboardView(state, isGlobalAdmin, regionFilter);
+        else if (!isGlobalAdmin && !isRegionAdmin && ui.adminTab === 'entry') root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
+        else if (ui.adminTab === 'report') root.innerHTML = (isGlobalAdmin || isRegionAdmin) ? renderAdminReportView(state, user) : renderCompanyReportView(state, co);
+        else if (!isRegionAdmin && ui.adminTab === 'targets') root.innerHTML = renderTargetsView(state, user);
+        else if (ui.adminTab === 'profit') root.innerHTML = renderAdminProfitView(state, scopedLeads);
+        else if (ui.adminTab === 'ledger') root.innerHTML = renderAdminLedgerView(state, scopedLeads);
+        else if (ui.adminTab === 'internalInv') root.innerHTML = renderInternalInventoryView(state, user);
+        else if (ui.adminTab === 'guide') root.innerHTML = renderUserGuideView(state, user);
+        else if (isGlobalAdmin && ui.adminTab === 'users') root.innerHTML = renderAdminUsersView(state);
+        else if (isGlobalAdmin && ui.adminTab === 'settings') {
+          root.innerHTML = renderAdminSettingsView(state);
+          loadGasPreview();
+        } else {
+          root.innerHTML = renderDashboardView(state, isGlobalAdmin, regionFilter);
+        }
       } else {
-        root.innerHTML = renderDashboardView(state, isGlobalAdmin, regionFilter);
+        const co = getActiveCompany(state);
+        if (ui.companyTab === 'guide') {
+          root.innerHTML = renderUserGuideView(state, user);
+        } else if (user.role === 'COMPANY_SUB' || ui.companyTab === 'entry') {
+          root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
+        } else if (ui.companyTab === 'dashboard') {
+          root.innerHTML = renderDashboardView(state, false);
+        } else if (ui.companyTab === 'targets') {
+          root.innerHTML = renderTargetsView(state, user);
+        } else if (ui.companyTab === 'profit') {
+          root.innerHTML = renderAdminProfitView(state, scopedLeads);
+        } else if (ui.companyTab === 'internalInv') {
+          root.innerHTML = renderInternalInventoryView(state, user);
+        } else {
+          root.innerHTML = renderCompanyReportView(state, co);
+        }
       }
-    } else {
-      const co = getActiveCompany(state);
-      if (ui.companyTab === 'guide') {
-        root.innerHTML = renderUserGuideView(state, user);
-      } else if (user.role === 'COMPANY_SUB' || ui.companyTab === 'entry') {
-        root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);
-      } else if (ui.companyTab === 'dashboard') {
-        root.innerHTML = renderDashboardView(state, false);
-      } else if (ui.companyTab === 'targets') {
-        root.innerHTML = renderTargetsView(state, user);
-      } else if (ui.companyTab === 'profit') {
-        root.innerHTML = renderAdminProfitView(state, scopedLeads);
-      } else if (ui.companyTab === 'internalInv') {
-        root.innerHTML = renderInternalInventoryView(state, user);
-      } else {
-        root.innerHTML = renderCompanyReportView(state, co);
-      }
+    } catch (err) {
+      console.error('View render error:', err);
+      root.innerHTML = `<div class="panel"><div class="panel-body"><div class="alert alert-error">⚠ Lỗi hiển thị tab: ${esc(err && err.message ? err.message : String(err))}</div></div></div>`;
     }
 
     bindDynamicEvents(state, scopedLeads, user);
@@ -4658,6 +4614,7 @@
         document.getElementById('password-dialog').showModal();
       });
     }
+
     document.getElementById('btn-close-pwd').addEventListener('click', () => document.getElementById('password-dialog').close());
     document.getElementById('btn-cancel-pwd').addEventListener('click', () => document.getElementById('password-dialog').close());
     document.getElementById('password-form').addEventListener('submit', async (e) => {

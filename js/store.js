@@ -710,8 +710,8 @@
         state.leads = res.user.role === 'ADMIN'
           ? localIdb.leads
           : localIdb.leads.filter((l) => l.companyId === res.user.companyId);
-        listeners.forEach((fn) => fn(state));
       }
+      listeners.forEach((fn) => fn(state));
 
       const syncLeadsPromise = fetchAllCloudLeadsPaginated(totalLeads).then(async (cloudLeads) => {
         state.leads = cloudLeads;
