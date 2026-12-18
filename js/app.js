@@ -9,6 +9,7 @@
     expandedBrands: {}, // { KIA: true, ... }
     ledgerSubTab: 'all',
     authMode: 'login', // 'login' | 'register'
+    entryLimit: 100,
     reportDate: {
       year: now.getFullYear(),
       month: now.getMonth() + 1,
@@ -870,7 +871,44 @@
     }
 
     const gpBrand = window.Analytics.computeGrossProfitByBrand(state.leads, dashLeads, state.masterData.brands);
+    const gpFull = window.Analytics.computeGrossProfitReport(state.leads, dashLeads);
     const invData = window.Analytics.computeInventoryCars(state.leads, dashLeads, refIso);
+
+    // Lợi nhuận gộp theo tháng (hoặc năm) đang chọn trên bộ lọc
+    let periodGp = 0;
+    let periodRev = 0;
+    let periodGpCount = 0;
+    gpFull.rows.forEach((r) => {
+      const m = String(r.invoiceDate || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (!m) return;
+      const ry = Number(m[1]), rm = Number(m[2]), rd = Number(m[3]);
+      if (ry !== year) return;
+      if (!isDashAll && (rm !== month || rd > day)) return;
+      periodGpCount++;
+      if (r.revenue > 0 && r.hasCostData) {
+        periodRev += r.revenue;
+        periodGp += r.grossProfit;
+      }
+    });
+    const periodMargin = periodRev > 0 ? (periodGp / periodRev) * 100 : gpBrand.summary.avgMargin;
+    const cumGp = gpBrand.summary.totalGrossProfit;
+
+    // Đếm số xe Mua/bán Ký gửi có đổi xe mới (Luồng 1. BÁN XE QSD - MUA XE MỚI hoặc hình thức ĐỔI XE MỚI, đã BOOKING & có Ngày mua)
+    let tradeInPeriod = 0;
+    let tradeInYear = 0;
+    dashLeads.forEach((l) => {
+      const cType = String(l.customerType || '').trim();
+      const tForm = String(l.transactionForm || '').toUpperCase();
+      if (!cType.startsWith('1.') && !tForm.includes('ĐỔI XE MỚI')) return;
+      const s = l.sellUsed || {};
+      if (String(s.statusLast || '').trim().toUpperCase() !== 'BOOKING') return;
+      const m = String(s.buyDate || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (!m) return;
+      const sy = Number(m[1]), sm = Number(m[2]), sd = Number(m[3]);
+      if (sy !== year) return;
+      tradeInYear++;
+      if (isDashAll || (sm === month && sd <= day)) tradeInPeriod++;
+    });
 
     const invScopeCoId = isGroupOrRegion ? 'ALL' : activeCo.id;
     let internalInvList = window.Analytics.computeAvailableInternalCars(state.leads || [], state.internalInventory || [], invScopeCoId).available;
@@ -939,7 +977,7 @@
           </div>
           <div class="kpi-value accent-amber">${fmtNum(totalRow.curBuyKhd)} <small>/ ${fmtNum(totalRow.tBuyKhd)} CT</small></div>
           <div class="kpi-prog-track"><div class="kpi-prog-fill" style="width:${buyPctCapped}%;background:#d97706"></div></div>
-          <div class="kpi-meta">KHQT: <strong>${totalRow.curBuyKhqt}</strong> · GDTD: <strong>${totalRow.curBuyGdtd}</strong></div>
+          <div class="kpi-meta">KHQT: <strong>${totalRow.curBuyKhqt}</strong> · GDTD: <strong>${totalRow.curBuyGdtd}</strong> · Đổi xe mới: <strong>${fmtNum(tradeInPeriod)}</strong>${isDashAll ? '' : ` (Năm: ${fmtNum(tradeInYear)})`}</div>
         </div>
 
         <div class="kpi-card">
@@ -954,12 +992,12 @@
 
         <div class="kpi-card">
           <div class="kpi-top">
-            <div class="kpi-label">Lợi nhuận gộp (Tổng từ 2026)</div>
-            <span class="kpi-pill green">Biên ${gpBrand.summary.avgMargin.toFixed(1)}%</span>
+            <div class="kpi-label">Lợi nhuận gộp (${isDashAll ? `Năm ${year}` : `T${month}/${year}`} / Lũy kế)</div>
+            <span class="kpi-pill green">Biên ${periodMargin.toFixed(1)}%</span>
           </div>
-          <div class="kpi-value accent-green">${fmtMoney(gpBrand.summary.totalGrossProfit)}</div>
+          <div class="kpi-value accent-green">${fmtMoney(periodGp)} <small>/ ${fmtMoney(cumGp)} LK</small></div>
           <div class="kpi-prog-track"><div class="kpi-prog-fill" style="width:${marginCapped}%;background:#0f8a5f"></div></div>
-          <div class="kpi-meta">Doanh thu XHĐ: <strong>${fmtMoney(gpBrand.summary.totalRevenue)}</strong></div>
+          <div class="kpi-meta">${isDashAll ? `Năm ${year}` : `Tháng ${month}`}: <strong>${fmtMoney(periodGp)}</strong> (${fmtNum(periodGpCount)} xe) · Lũy kế: <strong>${fmtMoney(cumGp)}</strong></div>
         </div>
 
         <div class="kpi-card">
@@ -1799,6 +1837,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
       ${adminAllCompaniesHtml}
     `;
@@ -1816,6 +1861,9 @@
 
     const curUser = getCurrentUser();
     const isSub = curUser && curUser.role === 'COMPANY_SUB';
+    const limit = Number(ui.entryLimit) || 100;
+    const visibleRows = filtered.slice(0, limit);
+    const hasMore = filtered.length > visibleRows.length;
     return `
       ${renderOverdueCareCardsHtml(scopedLeads)}
       <div class="panel">
@@ -1852,7 +1900,7 @@
               </tr>
             </thead>
             <tbody>
-              ${filtered.length ? filtered.map((l) => `
+              ${visibleRows.length ? visibleRows.map((l) => `
                 <tr class="clickable" data-edit-lead="${esc(l.id)}">
                   <td><strong>${esc(l.id)}</strong></td>
                   <td style="white-space:nowrap">${esc(l.firstContactDate)}${l.lastContactDate && l.lastContactDate !== l.firstContactDate ? `<br><span class="muted" style="font-size:11px">TX cuối: ${esc(l.lastContactDate)}</span>` : ''}</td>
@@ -1874,6 +1922,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -2007,6 +2062,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -2292,6 +2354,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
 
       <section class="grid-2-equal">
@@ -2381,6 +2450,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -2532,6 +2608,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -3463,6 +3546,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
 
       <div class="panel">
@@ -3569,6 +3659,13 @@
             </tbody>
           </table>
         </div>
+        ${hasMore ? `
+          <div style="display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--border);background:#f8fafc">
+            <span class="muted" style="align-self:center;font-size:12.5px">Đang hiển thị ${visibleRows.length} / ${filtered.length} hồ sơ</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-entry-more">Hiển thị thêm 100</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-entry-all">Xem tất cả (${filtered.length})</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -3841,6 +3938,11 @@
     document.querySelectorAll('[data-edit-lead]').forEach((tr) => {
       tr.addEventListener('click', () => openLeadModal(tr.dataset.editLead));
     });
+
+    const entryMoreBtn = document.getElementById('btn-entry-more');
+    if (entryMoreBtn) entryMoreBtn.addEventListener('click', () => { ui.entryLimit = (Number(ui.entryLimit) || 100) + 100; render(); });
+    const entryAllBtn = document.getElementById('btn-entry-all');
+    if (entryAllBtn) entryAllBtn.addEventListener('click', () => { ui.entryLimit = 999999; render(); });
 
     const expCoCsv = document.getElementById('btn-export-company-csv');
     if (expCoCsv) expCoCsv.addEventListener('click', () => {
@@ -4500,6 +4602,12 @@
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       showAuthAlert('');
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      const origText = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Đang đăng nhập...';
+      }
       try {
         const companyId = document.getElementById('login-company').value;
         const email = document.getElementById('login-email').value;
@@ -4507,12 +4615,18 @@
         const user = await window.AppStore.login(email, pwd, companyId);
         ui.filters.search = '';
         ui.filters.companyId = 'ALL';
+        ui.entryLimit = 100;
         ui.companyTab = 'entry';
         ui.adminTab = 'dashboard';
         document.getElementById('login-password').value = '';
         toast(`Chào mừng ${user.fullName} đăng nhập hệ thống THACO AUTO!`, 'success');
       } catch (err) {
         showAuthAlert(err.message, 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origText;
+        }
       }
     });
 

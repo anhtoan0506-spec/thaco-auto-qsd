@@ -665,8 +665,9 @@
     return out;
   }
 
-  async function hydrateFromCloud() {
+  async function hydrateFromCloud(opts) {
     if (!IS_CLOUD_MODE) return;
+    const backgroundLeads = Boolean(opts && opts.backgroundLeads);
     try {
       const res = await cloudApi('/api/db-sync?mode=meta');
       if (!res.authenticated || !res.user) {
@@ -687,9 +688,9 @@
           state = migrateCompaniesIfNeeded(seedSource);
           state.users = Array.isArray(res.users) && res.users.length ? res.users : state.users;
           listeners.forEach((fn) => fn(state));
-          await syncCloudMeta(['config', 'companies', 'targets', 'annualPlans', 'showroomPlans', 'syncLogs']);
-          await syncCloudLeadsUpsert(state.leads);
-          await saveStateInternal(false);
+          syncCloudMeta(['config', 'companies', 'targets', 'annualPlans', 'showroomPlans', 'syncLogs']);
+          syncCloudLeadsUpsert(state.leads);
+          saveStateInternal(false);
           return;
         }
       }
@@ -703,7 +704,7 @@
       state.auditLogs = Array.isArray(res.auditLogs) ? res.auditLogs : [];
       if (Array.isArray(res.users) && res.users.length) state.users = res.users;
 
-      // Nạp sẵn cache IndexedDB tức thì trong lúc kéo phân trang từ Neon Postgres để UI không bị trống
+      // Nạp sẵn cache IndexedDB tức thì để mở giao diện ngay không phải chờ tải toàn bộ leads
       const localIdb = await idbGetState();
       if (localIdb && Array.isArray(localIdb.leads) && localIdb.leads.length > 0 && state.leads.length === 0) {
         state.leads = res.user.role === 'ADMIN'
@@ -712,12 +713,19 @@
         listeners.forEach((fn) => fn(state));
       }
 
-      const cloudLeads = await fetchAllCloudLeadsPaginated(totalLeads);
-      state.leads = cloudLeads;
-      state = migrateCompaniesIfNeeded(state);
-      idbHydrated = true;
-      await idbSaveState(state);
-      listeners.forEach((fn) => fn(state));
+      const syncLeadsPromise = fetchAllCloudLeadsPaginated(totalLeads).then(async (cloudLeads) => {
+        state.leads = cloudLeads;
+        state = migrateCompaniesIfNeeded(state);
+        idbHydrated = true;
+        await idbSaveState(state);
+        listeners.forEach((fn) => fn(state));
+      });
+
+      if (backgroundLeads) {
+        syncLeadsPromise.catch((err) => console.warn('Background cloud leads sync note:', err.message));
+        return;
+      }
+      await syncLeadsPromise;
     } catch (err) {
       console.warn('Cloud hydrate warning:', err.message);
     }
@@ -1436,7 +1444,7 @@
           });
           clearLoginFailure(normEmail);
           setCloudUser(res.user);
-          await hydrateFromCloud();
+          await hydrateFromCloud({ backgroundLeads: true });
           return res.user;
         } catch (err) {
           if (err.message.includes('không chính xác')) {
