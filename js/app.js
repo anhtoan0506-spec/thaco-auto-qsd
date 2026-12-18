@@ -50,6 +50,17 @@
     entry: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
   };
 
+  function normalizeSearchText(s) {
+    return String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function esc(str) {
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
@@ -1728,11 +1739,11 @@
 
   // ---------- COMPANY PORTAL: DATA ENTRY VIEW ----------
   function renderCompanyEntryView(state, co, scopedLeads) {
-    const q = ui.filters.search.trim().toLowerCase();
+    const q = normalizeSearchText(ui.filters.search);
     const filtered = scopedLeads.filter((l) => {
       if (!q) return true;
-      return [l.id, l.customerName, l.phone, l.showroom, l.tvbh, l.sellUsed?.model, l.sellUsed?.vin, l.buyUsed?.model, l.buyUsed?.vin]
-        .join(' ').toLowerCase().includes(q);
+      return normalizeSearchText([l.id, l.customerName, l.phone, l.showroom, l.tvbh, l.sellUsed?.model, l.sellUsed?.vin, l.sellUsed?.plate, l.buyUsed?.model, l.buyUsed?.vin].join(' '))
+        .includes(q);
     });
     const pendingCount = scopedLeads.filter((l) => l.syncStatus === 'pending').length;
 
@@ -1805,7 +1816,7 @@
     const gp = window.Analytics.computeGrossProfitReport(state.leads, scopedLeads);
     const yr = ui.filters.profitYear;
     const mo = ui.filters.profitMonth;
-    const q = String(ui.filters.profitSearch || '').trim().toLowerCase();
+    const q = normalizeSearchText(ui.filters.profitSearch);
 
     const rows = gp.rows.filter((r) => {
       if (yr !== 'ALL' && String(r.invoiceDate || '').slice(0, 4) !== yr) return false;
@@ -1815,7 +1826,7 @@
         if (rm !== mo) return false;
       }
       if (q) {
-        const hay = [r.id, r.customerName, r.phone, r.carName, r.vin, r.companyName, r.showroom, r.tvbh].join(' ').toLowerCase();
+        const hay = normalizeSearchText([r.id, r.customerName, r.phone, r.carName, r.vin, r.companyName, r.showroom, r.tvbh].join(' '));
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1976,11 +1987,11 @@
       return true;
     };
 
-    const q = String(ui.filters.ledgerSearch || '').trim().toLowerCase();
+    const q = normalizeSearchText(ui.filters.ledgerSearch);
     const matchSearch = (item) => {
       if (!q) return true;
-      return [item.id, item.customerName, item.phone, item.vin, item.plate, item.carName, item.version, item.companyName, item.showroom, item.tvbh]
-        .join(' ').toLowerCase().includes(q);
+      return normalizeSearchText([item.id, item.customerName, item.phone, item.vin, item.plate, item.carName, item.version, item.companyName, item.showroom, item.tvbh].join(' '))
+        .includes(q);
     };
 
     const purchases = raw.purchases.filter((p) => {
