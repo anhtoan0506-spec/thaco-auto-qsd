@@ -729,14 +729,30 @@
       return seg;
     }).join('');
 
+    const compactBrands = items.map((it) => {
+      const pct = ((it.value / total) * 100).toFixed(1);
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px">
+          <span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;color:#1e293b">
+            <span style="width:9px;height:9px;border-radius:2px;background:${it.color};display:inline-block;flex-shrink:0"></span>
+            ${esc(it.label)}
+          </span>
+          <span style="font-variant-numeric:tabular-nums;color:#334155"><strong>${fmtNum(it.value)}</strong> <span class="muted">(${pct}%)</span></span>
+        </div>
+      `;
+    }).join('');
+
     return `
-      <div class="donut-wrap" id="brand-donut-wrap">
-        <svg viewBox="0 0 220 220" style="width:215px;height:215px;max-width:100%" role="img" aria-label="Biểu đồ tròn cơ cấu xe bán ra theo thương hiệu">
+      <div class="donut-wrap" id="brand-donut-wrap" style="flex-direction:column;gap:10px">
+        <svg viewBox="0 0 220 220" style="width:188px;height:188px;max-width:100%" role="img" aria-label="Biểu đồ tròn số lượng xe bán ra theo thương hiệu">
           <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="#f1f5f9" stroke-width="30" />
           ${segments}
-          <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="25" font-weight="800" fill="#0f172a">${fmtNum(total)}</text>
+          <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="25" font-weight="700" fill="#0f172a">${fmtNum(total)}</text>
           <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#64748b">xe XHĐ</text>
         </svg>
+        <div style="width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">
+          ${compactBrands}
+        </div>
         <div class="donut-tooltip" id="brand-donut-tooltip" hidden></div>
       </div>
     `;
@@ -1374,7 +1390,7 @@
           <section class="grid-dash-charts">
             <div class="panel">
               <div class="panel-header">
-                <h2 class="panel-title">Cơ cấu bán ra (XHĐ) — ${esc(periodDesc)}</h2>
+                <h2 class="panel-title">Số lượng xe bán ra (XHĐ) — ${esc(periodDesc)}</h2>
                 <span class="badge badge-blue">${fmtNum(totalRow.curSellXhd)} xe</span>
               </div>
               <div class="panel-body">
