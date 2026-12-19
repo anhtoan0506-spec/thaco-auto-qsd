@@ -22,7 +22,8 @@
       year: 2027,
       companyId: 'CO-01',
       showroom: '',
-      month: 1
+      month: 1,
+      collapsedBrands: new Set()
     },
     filters: {
       companyId: 'ALL',
@@ -1854,6 +1855,9 @@
     let grandYearBuy = 0;
     let grandYearSell = 0;
 
+    const monthHasData = Array(12).fill(false);
+    const collapsedSet = ui.targetEditor.collapsedBrands instanceof Set ? ui.targetEditor.collapsedBrands : new Set();
+
     let rowsHtml = '';
     Object.entries(brandModels).forEach(([brand, models]) => {
       let bMonthBuy = 0;
@@ -1861,9 +1865,13 @@
       let bYearBuy = 0;
       let bYearSell = 0;
       let mRowsHtml = '';
+      const isCollapsed = collapsedSet.has(brand);
 
       models.forEach((model) => {
         const sp = window.AppStore.getShowroomPlan(yr, activeCo.id, sr, brand, model);
+        for (let k = 0; k < 12; k++) {
+          if (Number(sp.buy?.[k] || 0) > 0 || Number(sp.sell?.[k] || 0) > 0) monthHasData[k] = true;
+        }
         const mb = Number(sp.buy?.[mIdx] || 0);
         const ms = Number(sp.sell?.[mIdx] || 0);
         const yb = (sp.buy || []).reduce((a, x) => a + Number(x || 0), 0);
@@ -1873,7 +1881,7 @@
         bYearBuy += yb; bYearSell += ys;
 
         mRowsHtml += `
-          <tr>
+          <tr data-tgt-brand-row="${esc(brand)}" ${isCollapsed ? 'hidden' : ''}>
             <td style="padding-left:24px" title="${esc(model)}">${esc(model)}</td>
             <td class="num">
               <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="buy" value="${mb || ''}" placeholder="0" style="width:84px;text-align:right;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
@@ -1893,8 +1901,8 @@
       grandYearSell += bYearSell;
 
       rowsHtml += `
-        <tr style="background:#fff8e1;font-weight:700">
-          <td style="color:var(--navy-900)">▸ ${esc(brand)}</td>
+        <tr class="tgt-brand-row" data-tgt-toggle-brand="${esc(brand)}" title="Bấm để thu gọn / mở rộng ${esc(brand)}">
+          <td style="color:var(--navy-900)"><span data-tgt-chevron="${esc(brand)}">${isCollapsed ? '▸' : '▾'}</span> ${esc(brand)} <span class="muted" style="font-weight:500;font-size:11.5px">(${models.length})</span></td>
           <td class="num" style="color:var(--navy-900)" data-tgt-brand-buy="${esc(brand)}">${fmtNum(bMonthBuy)}</td>
           <td class="num" style="color:var(--green-600)" data-tgt-brand-sell="${esc(brand)}">${fmtNum(bMonthSell)}</td>
           <td class="num">${fmtNum(bYearBuy)}</td>
@@ -1903,6 +1911,14 @@
         ${mRowsHtml}
       `;
     });
+
+    const prevCopyLabel = mo > 1 ? `T${mo - 1}/${yr}` : `T12/${yr - 1}`;
+    const monthBarHtml = Array.from({ length: 12 }, (_, i) => {
+      const mNum = i + 1;
+      const isAct = mNum === mo;
+      const hasD = monthHasData[i];
+      return `<button type="button" class="tgt-month-pill ${isAct ? 'active' : ''}" data-tgt-month-pick="${mNum}" title="Tháng ${mNum}/${yr}${hasD ? ' (đã có chỉ tiêu)' : ' (chưa nhập)'}">T${mNum}${hasD ? '<span class="dot"></span>' : ''}</button>`;
+    }).join('');
 
     const summary = window.AppStore.getCompanyShowroomsTargetSummary(yr, activeCo.id, mIdx);
 
@@ -1986,6 +2002,19 @@
               <div class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto" title="${esc(sr)}">Tổng <strong>${esc(sr)}</strong> (T${mo}/${yr})</div>
               <div style="font-size:15px;font-weight:700;color:var(--navy-900);font-variant-numeric:tabular-nums">Mua: <span id="tgt-live-buy" style="color:#d97706">${fmtNum(grandMonthBuy)}</span> · Bán: <span id="tgt-live-sell" style="color:#16a34a">${fmtNum(grandMonthSell)}</span></div>
             </div>
+          </div>
+
+          <div class="tgt-month-bar" role="tablist" aria-label="Chọn nhanh tháng nhập chỉ tiêu">
+            ${monthBarHtml}
+          </div>
+
+          <div class="tgt-quick-bar">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-tgt-copy-prev">Sao chép từ ${esc(prevCopyLabel)}</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-tgt-sell-eq-buy">Điền Bán = Mua</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-tgt-toggle-all">${collapsedSet.size === Object.keys(brandModels).length ? 'Mở tất cả hãng' : 'Thu gọn tất cả hãng'}</button>
+            </div>
+            <span class="muted" style="font-size:12px">Mẹo: Nhấn <strong>Enter / ↑↓</strong> chuyển dòng · Dán cột từ Excel (<strong>Ctrl+V</strong>)</span>
           </div>
 
           <div class="targets-table-scroll">
@@ -4318,39 +4347,182 @@
 
     const saveTgtBtn = document.getElementById('btn-save-showroom-targets');
     const tgtInputs = document.querySelectorAll('.tgt-input');
+    const recalcTargetTotals = () => {
+      const brandBuy = {};
+      const brandSell = {};
+      let totBuy = 0;
+      let totSell = 0;
+      document.querySelectorAll('.tgt-input').forEach((inp) => {
+        const br = inp.dataset.tgtBrand;
+        const v = Math.max(0, Number(inp.value) || 0);
+        if (inp.dataset.tgtKind === 'buy') {
+          brandBuy[br] = (brandBuy[br] || 0) + v;
+          totBuy += v;
+        } else {
+          brandSell[br] = (brandSell[br] || 0) + v;
+          totSell += v;
+        }
+      });
+      document.querySelectorAll('[data-tgt-brand-buy]').forEach((el) => {
+        el.textContent = fmtNum(brandBuy[el.dataset.tgtBrandBuy] || 0);
+      });
+      document.querySelectorAll('[data-tgt-brand-sell]').forEach((el) => {
+        el.textContent = fmtNum(brandSell[el.dataset.tgtBrandSell] || 0);
+      });
+      const lb = document.getElementById('tgt-live-buy');
+      const ls = document.getElementById('tgt-live-sell');
+      const fb = document.getElementById('tgt-foot-buy');
+      const fs = document.getElementById('tgt-foot-sell');
+      if (lb) lb.textContent = fmtNum(totBuy);
+      if (ls) ls.textContent = fmtNum(totSell);
+      if (fb) fb.textContent = fmtNum(totBuy);
+      if (fs) fs.textContent = fmtNum(totSell);
+    };
+
+    document.querySelectorAll('[data-tgt-month-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.targetEditor.month = Number(btn.dataset.tgtMonthPick) || 1;
+        render();
+      });
+    });
+
+    const copyPrevBtn = document.getElementById('btn-tgt-copy-prev');
+    if (copyPrevBtn) {
+      copyPrevBtn.addEventListener('click', () => {
+        const yr = Number(ui.targetEditor.year) || 2027;
+        const mo = Number(ui.targetEditor.month) || 1;
+        const srcYr = mo > 1 ? yr : (yr - 1);
+        const srcMIdx = mo > 1 ? (mo - 2) : 11;
+        const coId = ui.targetEditor.companyId;
+        const sr = ui.targetEditor.showroom;
+        let filled = 0;
+        document.querySelectorAll('.tgt-input').forEach((inp) => {
+          const sp = window.AppStore.getShowroomPlan(srcYr, coId, sr, inp.dataset.tgtBrand, inp.dataset.tgtModel);
+          const val = Number((inp.dataset.tgtKind === 'buy' ? sp.buy : sp.sell)?.[srcMIdx] || 0);
+          inp.value = val > 0 ? String(val) : '';
+          if (val > 0) filled++;
+        });
+        recalcTargetTotals();
+        toast(`Đã sao chép chỉ tiêu từ T${srcMIdx + 1}/${srcYr} (${filled} ô có số) — bấm Lưu chỉ tiêu để lưu lại.`, 'info');
+      });
+    }
+
+    const sellEqBuyBtn = document.getElementById('btn-tgt-sell-eq-buy');
+    if (sellEqBuyBtn) {
+      sellEqBuyBtn.addEventListener('click', () => {
+        const buyVals = new Map();
+        document.querySelectorAll('.tgt-input[data-tgt-kind="buy"]').forEach((inp) => {
+          buyVals.set(`${inp.dataset.tgtBrand}::${inp.dataset.tgtModel}`, inp.value);
+        });
+        document.querySelectorAll('.tgt-input[data-tgt-kind="sell"]').forEach((inp) => {
+          const k = `${inp.dataset.tgtBrand}::${inp.dataset.tgtModel}`;
+          if (buyVals.has(k)) inp.value = buyVals.get(k);
+        });
+        recalcTargetTotals();
+        toast('Đã điền cột Bán XHĐ bằng cột Mua KHĐ — bấm Lưu chỉ tiêu để lưu lại.', 'info');
+      });
+    }
+
+    const applyBrandCollapseDom = (brand, collapsed) => {
+      document.querySelectorAll(`tr[data-tgt-brand-row="${CSS.escape(brand)}"]`).forEach((tr) => {
+        tr.hidden = collapsed;
+      });
+      const ch = document.querySelector(`[data-tgt-chevron="${CSS.escape(brand)}"]`);
+      if (ch) ch.textContent = collapsed ? '▸' : '▾';
+    };
+
+    document.querySelectorAll('[data-tgt-toggle-brand]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const br = row.dataset.tgtToggleBrand;
+        if (!(ui.targetEditor.collapsedBrands instanceof Set)) ui.targetEditor.collapsedBrands = new Set();
+        const nextCollapsed = !ui.targetEditor.collapsedBrands.has(br);
+        if (nextCollapsed) ui.targetEditor.collapsedBrands.add(br);
+        else ui.targetEditor.collapsedBrands.delete(br);
+        applyBrandCollapseDom(br, nextCollapsed);
+        const toggleAllBtn = document.getElementById('btn-tgt-toggle-all');
+        const allBrands = document.querySelectorAll('[data-tgt-toggle-brand]').length;
+        if (toggleAllBtn) toggleAllBtn.textContent = ui.targetEditor.collapsedBrands.size >= allBrands ? 'Mở tất cả hãng' : 'Thu gọn tất cả hãng';
+      });
+    });
+
+    const toggleAllBrandsBtn = document.getElementById('btn-tgt-toggle-all');
+    if (toggleAllBrandsBtn) {
+      toggleAllBrandsBtn.addEventListener('click', () => {
+        if (!(ui.targetEditor.collapsedBrands instanceof Set)) ui.targetEditor.collapsedBrands = new Set();
+        const brandEls = Array.from(document.querySelectorAll('[data-tgt-toggle-brand]'));
+        const shouldCollapse = ui.targetEditor.collapsedBrands.size < brandEls.length;
+        brandEls.forEach((el) => {
+          const br = el.dataset.tgtToggleBrand;
+          if (shouldCollapse) ui.targetEditor.collapsedBrands.add(br);
+          else ui.targetEditor.collapsedBrands.delete(br);
+          applyBrandCollapseDom(br, shouldCollapse);
+        });
+        toggleAllBrandsBtn.textContent = shouldCollapse ? 'Mở tất cả hãng' : 'Thu gọn tất cả hãng';
+      });
+    }
+
     if (tgtInputs.length) {
-      const recalcTargetTotals = () => {
-        const brandBuy = {};
-        const brandSell = {};
-        let totBuy = 0;
-        let totSell = 0;
-        tgtInputs.forEach((inp) => {
-          const br = inp.dataset.tgtBrand;
-          const v = Math.max(0, Number(inp.value) || 0);
-          if (inp.dataset.tgtKind === 'buy') {
-            brandBuy[br] = (brandBuy[br] || 0) + v;
-            totBuy += v;
-          } else {
-            brandSell[br] = (brandSell[br] || 0) + v;
-            totSell += v;
+      tgtInputs.forEach((inp) => {
+        inp.addEventListener('input', recalcTargetTotals);
+
+        // Điều hướng bằng Enter / Mũi tên Lên-Xuống như Excel
+        inp.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          const kind = inp.dataset.tgtKind;
+          const visibleSameCol = Array.from(document.querySelectorAll(`.tgt-input[data-tgt-kind="${kind}"]`))
+            .filter((el) => !el.closest('tr')?.hidden);
+          const idx = visibleSameCol.indexOf(inp);
+          if (idx === -1) return;
+          const nextIdx = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
+          if (visibleSameCol[nextIdx]) {
+            visibleSameCol[nextIdx].focus();
+            visibleSameCol[nextIdx].select();
           }
         });
-        document.querySelectorAll('[data-tgt-brand-buy]').forEach((el) => {
-          el.textContent = fmtNum(brandBuy[el.dataset.tgtBrandBuy] || 0);
+
+        // Hỗ trợ dán trực tiếp 1 hoặc 2 cột số từ Excel (Ctrl + V)
+        inp.addEventListener('paste', (e) => {
+          const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+          if (!text.includes('\n') && !text.includes('\t')) return;
+          e.preventDefault();
+          const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+          while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+          if (!lines.length) return;
+
+          const startKind = inp.dataset.tgtKind;
+          const visibleBuy = Array.from(document.querySelectorAll('.tgt-input[data-tgt-kind="buy"]'))
+            .filter((el) => !el.closest('tr')?.hidden);
+          const visibleSell = Array.from(document.querySelectorAll('.tgt-input[data-tgt-kind="sell"]'))
+            .filter((el) => !el.closest('tr')?.hidden);
+          const colList = startKind === 'buy' ? visibleBuy : visibleSell;
+          const startIdx = colList.indexOf(inp);
+          if (startIdx === -1) return;
+
+          const parseExcelNum = (raw) => {
+            const cleaned = String(raw || '').replace(/[^\d.-]/g, '');
+            const n = Math.max(0, Math.round(Number(cleaned) || 0));
+            return n > 0 ? String(n) : '';
+          };
+
+          let pastedCount = 0;
+          lines.forEach((line, offset) => {
+            const rowIdx = startIdx + offset;
+            if (rowIdx >= visibleBuy.length) return;
+            const cells = line.split('\t');
+            if (cells.length >= 2 && startKind === 'buy') {
+              visibleBuy[rowIdx].value = parseExcelNum(cells[0]);
+              if (visibleSell[rowIdx]) visibleSell[rowIdx].value = parseExcelNum(cells[1]);
+              pastedCount++;
+            } else {
+              colList[rowIdx].value = parseExcelNum(cells[0]);
+              pastedCount++;
+            }
+          });
+          recalcTargetTotals();
+          toast(`Đã dán ${pastedCount} dòng từ Excel — bấm Lưu chỉ tiêu để lưu lại.`, 'success');
         });
-        document.querySelectorAll('[data-tgt-brand-sell]').forEach((el) => {
-          el.textContent = fmtNum(brandSell[el.dataset.tgtBrandSell] || 0);
-        });
-        const lb = document.getElementById('tgt-live-buy');
-        const ls = document.getElementById('tgt-live-sell');
-        const fb = document.getElementById('tgt-foot-buy');
-        const fs = document.getElementById('tgt-foot-sell');
-        if (lb) lb.textContent = fmtNum(totBuy);
-        if (ls) ls.textContent = fmtNum(totSell);
-        if (fb) fb.textContent = fmtNum(totBuy);
-        if (fs) fs.textContent = fmtNum(totSell);
-      };
-      tgtInputs.forEach((inp) => inp.addEventListener('input', recalcTargetTotals));
+      });
     }
     if (saveTgtBtn) saveTgtBtn.addEventListener('click', () => {
       const map = new Map();

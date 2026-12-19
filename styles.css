@@ -1298,6 +1298,77 @@ tr.grand-total td {
   font-weight: 700;
 }
 
+.tgt-month-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 920px;
+  align-items: center;
+}
+
+.tgt-month-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 52px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.tgt-month-pill:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #0057b8;
+}
+
+.tgt-month-pill.active {
+  background: #0057b8;
+  border-color: #0057b8;
+  color: #ffffff;
+}
+
+.tgt-month-pill .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: #10b981;
+  flex-shrink: 0;
+}
+
+.tgt-month-pill.active .dot {
+  background: #a7f3d0;
+}
+
+.tgt-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 920px;
+}
+
+.tgt-brand-row {
+  background: #fff8e1;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tgt-brand-row:hover {
+  background: #fef3c7;
+}
+
 /* =====================================================================
    DIRECTION A — EXECUTIVE NAVY (THACO AUTO ENTERPRISE POLISH)
    ===================================================================== */
