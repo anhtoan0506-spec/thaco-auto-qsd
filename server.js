@@ -38,7 +38,8 @@ const API_ROUTES = {
   '/api/auth': () => import('./api/auth.js'),
   '/api/db-sync': () => import('./api/db-sync.js'),
   '/api/sheets-proxy': () => import('./api/sheets-proxy.js'),
-  '/api/setup': () => import('./api/setup.js')
+  '/api/gsheet-import': () => import('./api/gsheet-import.js'),
+  '/api/gsheet-plan': () => import('./api/gsheet-plan.js')
 };
 
 function readBodyBuffer(req) {
