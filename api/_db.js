@@ -13,7 +13,12 @@ let cachedSql = null;
 let schemaReadyPromise = null;
 
 function createPgSql(connStr) {
-  const useSsl = !/sslmode=disable/i.test(connStr) && !/localhost|127\.0\.0\.1/i.test(connStr);
+  let hostName = '';
+  try { hostName = new URL(connStr).hostname || ''; } catch {}
+  const isInternalHost = !hostName || hostName === 'localhost' || hostName === '127.0.0.1' || !hostName.includes('.');
+  const forceSsl = /sslmode=(require|verify-full|verify-ca)/i.test(connStr);
+  const disableSsl = /sslmode=disable/i.test(connStr);
+  const useSsl = !disableSsl && (forceSsl || !isInternalHost);
   const pool = new Pool({
     connectionString: connStr,
     ssl: useSsl ? { rejectUnauthorized: false } : false,
