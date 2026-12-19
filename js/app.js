@@ -846,9 +846,9 @@
       barParts.push(`
         <g>
           <title>${esc(tip)}</title>
-          <rect x="${xBuy.toFixed(1)}" y="${yBuy.toFixed(1)}" width="${barW}" height="${hBuy.toFixed(1)}" rx="3" fill="#d97706" fill-opacity="0.9" />
+          <rect class="anim-bar-rect" x="${xBuy.toFixed(1)}" y="${yBuy.toFixed(1)}" width="${barW}" height="${hBuy.toFixed(1)}" rx="3" fill="#d97706" fill-opacity="0.9" style="animation-delay:${idx * 22}ms" />
           ${buyVal > 0 ? `<text x="${(xBuy + barW / 2).toFixed(1)}" y="${(yBuy - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">${buyVal}</text>` : ''}
-          <rect x="${xSell.toFixed(1)}" y="${ySell.toFixed(1)}" width="${barW}" height="${hSell.toFixed(1)}" rx="3" fill="#0f8a5f" fill-opacity="0.9" />
+          <rect class="anim-bar-rect" x="${xSell.toFixed(1)}" y="${ySell.toFixed(1)}" width="${barW}" height="${hSell.toFixed(1)}" rx="3" fill="#0f8a5f" fill-opacity="0.9" style="animation-delay:${idx * 22 + 30}ms" />
           ${sellVal > 0 ? `<text x="${(xSell + barW / 2).toFixed(1)}" y="${(ySell - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#065f46">${sellVal}</text>` : ''}
         </g>
       `);
@@ -943,7 +943,7 @@
       barParts.push(`
         <g>
           <title>${esc(tip)}</title>
-          <rect x="${(cx - barW / 2).toFixed(1)}" y="${yBar.toFixed(1)}" width="${barW}" height="${hBar.toFixed(1)}" rx="3" fill="${m.gp >= 0 ? '#0f8a5f' : '#dc2626'}" fill-opacity="0.85" />
+          <rect class="anim-bar-rect" x="${(cx - barW / 2).toFixed(1)}" y="${yBar.toFixed(1)}" width="${barW}" height="${hBar.toFixed(1)}" rx="3" fill="${m.gp >= 0 ? '#0f8a5f' : '#dc2626'}" fill-opacity="0.85" style="animation-delay:${idx * 22}ms" />
           ${m.count > 0 ? `<text x="${cx.toFixed(1)}" y="${(yBar - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#065f46">${Math.round(m.gp)}</text>` : ''}
         </g>
       `);
@@ -4076,6 +4076,40 @@
     }
 
     bindDynamicEvents(state, scopedLeads, user);
+
+    // Animate view entrance & KPI counting numbers only when tab/period/scope changes
+    const viewKey = `${user.role}:${user.companyId}:${ui.adminActingCompanyId || ''}:${ui.adminTab}:${ui.companyTab}:${ui.reportSubTab}:${ui.dashboardMonth}:${ui.reportDate.year}:${ui.reportDate.month}:${ui.reportDate.day}:${ui.filters.inventoryViewTab}`;
+    if (ui._lastAnimKey !== viewKey) {
+      ui._lastAnimKey = viewKey;
+      root.classList.remove('anim-view-enter');
+      void root.offsetWidth;
+      root.classList.add('anim-view-enter');
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        root.querySelectorAll('.kpi-card .kpi-value').forEach((el) => {
+          const firstNode = el.firstChild;
+          if (!firstNode || firstNode.nodeType !== 3) return;
+          const rawText = firstNode.textContent.trim();
+          const numMatch = rawText.match(/^([\d.,]+)(.*)$/);
+          if (!numMatch) return;
+          const clean = numMatch[1].replace(/\./g, '').replace(',', '.');
+          const target = Number(clean);
+          const tail = numMatch[2] || '';
+          const hasDec = numMatch[1].includes(',');
+          if (!Number.isFinite(target) || target <= 0) return;
+          const t0 = performance.now();
+          const dur = 360;
+          const tick = (now) => {
+            const p = Math.min(1, (now - t0) / dur);
+            const eased = 1 - Math.pow(1 - p, 3);
+            const cur = target * eased;
+            firstNode.textContent = (hasDec ? cur.toFixed(1).replace('.', ',') : fmtNum(Math.round(cur))) + tail + ' ';
+            if (p < 1) requestAnimationFrame(tick);
+            else firstNode.textContent = rawText + ' ';
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+    }
   }
 
   async function loadGasPreview() {

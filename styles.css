@@ -1365,6 +1365,88 @@ tr.grand-total td {
   user-select: none;
 }
 
+@keyframes animFadeSlideUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes animModalPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes animBarGrowY {
+  from { transform: scaleY(0.08); opacity: 0.3; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes animDonutIn {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.anim-view-enter {
+  animation: animFadeSlideUp 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.btn {
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.nav-item,
+.tab-btn,
+.tgt-month-pill,
+.kpi-card.clickable {
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease;
+}
+.nav-item:active,
+.tab-btn:active,
+.tgt-month-pill:active {
+  transform: scale(0.98);
+}
+.kpi-card.clickable:hover {
+  transform: translateY(-2px);
+  border-color: #93c5fd;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+}
+.kpi-card.clickable:active {
+  transform: translateY(0) scale(0.99);
+}
+
+dialog[open] {
+  animation: animModalPop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.toast {
+  animation: animFadeSlideUp 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-bar-rect {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: animBarGrowY 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.donut-wrap svg {
+  animation: animDonutIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-view-enter,
+  dialog[open],
+  .toast,
+  .anim-bar-rect,
+  .donut-wrap svg {
+    animation: none !important;
+  }
+  .btn, .nav-item, .tab-btn, .tgt-month-pill, .kpi-card.clickable {
+    transition: none !important;
+  }
+}
+
 .tgt-brand-row:hover {
   background: #fef3c7;
 }
