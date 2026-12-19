@@ -1,0 +1,169 @@
+// Node.js production server for Vibe Hosting (Nhân Hòa) & self-hosted deployments
+// Serves static frontend assets and mounts the Web-standard /api/* handlers.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MB
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.gs': 'text/plain; charset=utf-8'
+};
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+};
+
+const API_ROUTES = {
+  '/api/auth': () => import('./api/auth.js'),
+  '/api/db-sync': () => import('./api/db-sync.js'),
+  '/api/sheets-proxy': () => import('./api/sheets-proxy.js'),
+  '/api/setup': () => import('./api/setup.js')
+};
+
+function readBodyBuffer(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function isAllowedStaticPath(relPath) {
+  return (
+    relPath === 'index.html' ||
+    relPath === 'styles.css' ||
+    relPath === 'favicon.ico' ||
+    relPath.startsWith('js/') ||
+    relPath.startsWith('assets/') ||
+    relPath.startsWith('google-apps-script/')
+  );
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const proto = (req.headers['x-forwarded-proto'] || 'http').toString().split(',')[0].trim();
+    const host = (req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).toString().split(',')[0].trim();
+    const reqUrl = new URL(req.url || '/', `${proto}://${host}`);
+    const pathname = reqUrl.pathname;
+
+    if (pathname === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('{"ok":true}');
+      return;
+    }
+
+    // API routes
+    if (API_ROUTES[pathname]) {
+      const mod = await API_ROUTES[pathname]();
+      const method = (req.method || 'GET').toUpperCase();
+      const handler = mod[method];
+      if (typeof handler !== 'function') {
+        res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
+        return;
+      }
+
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (Array.isArray(v)) v.forEach((item) => headers.append(k, item));
+        else if (v !== undefined) headers.set(k, v);
+      }
+
+      let body = undefined;
+      if (method !== 'GET' && method !== 'HEAD') {
+        body = await readBodyBuffer(req);
+      }
+
+      const webReq = new Request(reqUrl.toString(), { method, headers, body });
+      const webRes = await handler(webReq);
+
+      const outHeaders = { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' };
+      const setCookies = typeof webRes.headers.getSetCookie === 'function' ? webRes.headers.getSetCookie() : [];
+      webRes.headers.forEach((val, key) => {
+        if (key.toLowerCase() !== 'set-cookie') outHeaders[key] = val;
+      });
+      if (setCookies.length) outHeaders['Set-Cookie'] = setCookies;
+
+      const buf = Buffer.from(await webRes.arrayBuffer());
+      res.writeHead(webRes.status, outHeaders);
+      res.end(buf);
+      return;
+    }
+
+    if (pathname.startsWith('/api/')) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: 'API route not found' }));
+      return;
+    }
+
+    // Static files
+    const relPath = decodeURIComponent(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
+    const normalized = path.posix.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+    if (normalized.includes('..') || !isAllowedStaticPath(normalized)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+
+    const filePath = path.resolve(__dirname, normalized);
+    if (!filePath.startsWith(__dirname)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+
+    const data = await fs.readFile(filePath);
+    const ext = path.extname(filePath).toLowerCase();
+    const mime = MIME_TYPES[ext] || 'application/octet-stream';
+    const cacheCtrl = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': mime,
+      'Cache-Control': cacheCtrl
+    });
+    res.end(data);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+    console.error('Server error:', err);
+    res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: false, error: 'Internal Server Error' }));
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`THACO AUTO QSD server listening on http://${HOST}:${PORT}`);
+});

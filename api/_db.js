@@ -1,6 +1,9 @@
-// Shared Neon Postgres connection, schema initializer, PBKDF2-SHA256 auth & HttpOnly session helpers
+// Shared Postgres connection (Neon serverless + standard node-postgres pg), schema initializer, PBKDF2-SHA256 auth & HttpOnly session helpers
 import { neon } from '@neondatabase/serverless';
+import pg from 'pg';
 import crypto from 'node:crypto';
+
+const { Pool } = pg;
 
 export const SESSION_COOKIE = 'thaco_qsd_sid';
 const IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 giờ không thao tác
@@ -9,13 +12,36 @@ const MAX_SESSION_MS = 7 * 24 * 60 * 60 * 1000; // Duy trì phiên tối đa 7 n
 let cachedSql = null;
 let schemaReadyPromise = null;
 
+function createPgSql(connStr) {
+  const useSsl = !/sslmode=disable/i.test(connStr) && !/localhost|127\.0\.0\.1/i.test(connStr);
+  const pool = new Pool({
+    connectionString: connStr,
+    ssl: useSsl ? { rejectUnauthorized: false } : false,
+    max: 10
+  });
+  return async function sqlTag(strings, ...values) {
+    let text = '';
+    for (let i = 0; i < strings.length; i++) {
+      text += strings[i];
+      if (i < values.length) text += `$${i + 1}`;
+    }
+    const res = await pool.query(text, values);
+    return res.rows;
+  };
+}
+
 export function getSql() {
   if (!cachedSql) {
     const connStr = process.env.DATABASE_URL || process.env.POSTGRES_URL;
     if (!connStr) {
-      throw new Error('Chưa cấu hình biến môi trường DATABASE_URL (Neon Postgres) trên Vercel.');
+      throw new Error('Chưa cấu hình biến môi trường DATABASE_URL (PostgreSQL).');
     }
-    cachedSql = neon(connStr);
+    // Use Neon HTTP driver on *.neon.tech unless FORCE_PG=true; otherwise use standard node-postgres Pool (e.g. Nhân Hòa PostgreSQL)
+    if (connStr.includes('neon.tech') && process.env.FORCE_PG !== 'true') {
+      cachedSql = neon(connStr);
+    } else {
+      cachedSql = createPgSql(connStr);
+    }
   }
   return cachedSql;
 }
@@ -112,10 +138,15 @@ export function jsonRes(obj, status = 200, extraHeaders = {}) {
 export function isSameOrigin(request) {
   const origin = request.headers.get('origin');
   if (!origin) return true;
+  const fwdHost = request.headers.get('x-forwarded-host');
   const host = request.headers.get('host');
-  if (!host) return false;
+  const candidates = [fwdHost, host]
+    .filter(Boolean)
+    .flatMap((v) => String(v).split(',').map((s) => s.trim().toLowerCase()));
+  if (!candidates.length) return false;
   try {
-    return new URL(origin).host.toLowerCase() === host.toLowerCase();
+    const originHost = new URL(origin).host.toLowerCase();
+    return candidates.includes(originHost);
   } catch {
     return false;
   }

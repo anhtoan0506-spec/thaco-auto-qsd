@@ -2,7 +2,14 @@
   "name": "thaco-auto-qsd",
   "private": true,
   "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "dependencies": {
-    "@neondatabase/serverless": "^1.0.0"
+    "@neondatabase/serverless": "^1.0.0",
+    "pg": "^8.13.1"
   }
 }
