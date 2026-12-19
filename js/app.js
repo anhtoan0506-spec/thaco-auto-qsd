@@ -2512,6 +2512,26 @@
     const defaultSheetUrl = (state.config && state.config.internalInventoryUrl) || 'https://docs.google.com/spreadsheets/d/1bw7JmHYj3V5AfygYFKXchlDoo7Ba4RU62drxy4Dl9Yc/';
 
     const cardActiveStyle = 'border-color:#0057b8;box-shadow:0 0 0 2px rgba(0,87,184,0.22);background:#f0f6fd';
+    const fmtBrandCounts = (items) => {
+      const counts = new Map();
+      const order = ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
+      (items || []).forEach((c) => {
+        const br = String(c.brand || 'KHÁC').trim().toUpperCase() || 'KHÁC';
+        counts.set(br, (counts.get(br) || 0) + 1);
+      });
+      if (!counts.size) return '0 xe';
+      const sorted = Array.from(counts.entries()).sort((a, b) => {
+        const ia = order.indexOf(a[0]);
+        const ib = order.indexOf(b[0]);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return b[1] - a[1];
+      });
+      return sorted.map(([br, cnt]) => `${esc(br)}: <strong>${cnt}</strong>`).join(' · ');
+    };
+    const postedCars = list.filter((c) => c.webStatus === 'ĐÃ ĐĂNG');
+    const unpostedCars = list.filter((c) => c.webStatus !== 'ĐÃ ĐĂNG');
 
     return `
       <section class="kpi-grid">
@@ -2521,7 +2541,7 @@
             <span class="kpi-pill blue">Xem danh sách</span>
           </div>
           <div class="kpi-value accent-blue">${fmtNum(totalAvail)} <small>xe</small></div>
-          <div class="kpi-meta">Chưa có khách · Bấm để xem bảng dưới</div>
+          <div class="kpi-meta" style="line-height:1.45">${fmtBrandCounts(list)}</div>
         </div>
         <div class="kpi-card" data-inv-card="external" style="cursor:pointer;${activeViewTab === 'external' ? cardActiveStyle : ''}" title="Bấm để xem danh sách xe QSD Mua ngoài">
           <div class="kpi-top">
@@ -2529,7 +2549,7 @@
             <span class="kpi-pill slate">Xem danh sách</span>
           </div>
           <div class="kpi-value" style="color:var(--thaco-navy)">${fmtNum(extInv.count)} <small>xe</small></div>
-          <div class="kpi-meta">Vốn tồn: <strong>${fmtMoney(extInv.totalCapital)}</strong> · Bấm để xem</div>
+          <div class="kpi-meta" style="line-height:1.45">${fmtBrandCounts(extInv.cars)} · Vốn: <strong>${fmtMoney(extInv.totalCapital)}</strong></div>
         </div>
         <div class="kpi-card" data-inv-card="posted" style="cursor:pointer;${activeViewTab === 'internal' && webFilter === 'ĐÃ ĐĂNG' ? cardActiveStyle : ''}" title="Bấm để lọc xe đã đăng Website">
           <div class="kpi-top">
@@ -2537,7 +2557,7 @@
             <span class="kpi-pill green">ĐÃ ĐĂNG</span>
           </div>
           <div class="kpi-value accent-green">${fmtNum(postedCount)} <small>xe</small></div>
-          <div class="kpi-meta">Đang hiển thị trên Website</div>
+          <div class="kpi-meta" style="line-height:1.45">${fmtBrandCounts(postedCars)}</div>
         </div>
         <div class="kpi-card" data-inv-card="unposted" style="cursor:pointer;${activeViewTab === 'internal' && webFilter === 'CHƯA ĐĂNG' ? cardActiveStyle : ''}" title="Bấm để lọc xe chưa đăng Website">
           <div class="kpi-top">
@@ -2545,7 +2565,7 @@
             <span class="kpi-pill amber">CHƯA ĐĂNG</span>
           </div>
           <div class="kpi-value accent-amber">${fmtNum(unpostedCount)} <small>xe</small></div>
-          <div class="kpi-meta">Có thể cập nhật trực tiếp ở bảng dưới</div>
+          <div class="kpi-meta" style="line-height:1.45">${fmtBrandCounts(unpostedCars)}</div>
         </div>
       </section>
 
