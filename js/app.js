@@ -1043,6 +1043,21 @@
     const prevLabelShort = isDashAll ? `Năm ${year - 1}` : `T${prevM}`;
     const curLabelShort = isDashAll ? `Năm ${year}` : `T${month}`;
 
+    // 1. Tốc độ quay vòng kho (Tuổi tồn TB + số xe tồn >30 / >60 ngày)
+    const avgStockDays = invData.count > 0
+      ? Math.round(invData.cars.reduce((sum, c) => sum + Number(c.daysInStock || 0), 0) / invData.count)
+      : 0;
+    const stockOver30 = invData.cars.filter((c) => Number(c.daysInStock || 0) > 30).length;
+    const stockOver60 = invData.cars.filter((c) => Number(c.daysInStock || 0) > 60).length;
+
+    // 2. Hiệu quả Chốt Phễu & Lãi trung bình/xe
+    const buyFunnelTotal = Number(totalRow.curBuyKhd || 0) + Number(totalRow.curBuyGdtd || 0) + Number(totalRow.curBuyKhqt || 0);
+    const buyConvPct = buyFunnelTotal > 0 ? Math.round((Number(totalRow.curBuyKhd || 0) / buyFunnelTotal) * 100) : 0;
+    const sellFunnelTotal = Number(totalRow.curSellXhd || 0) + Number(totalRow.curSellKhd || 0) + Number(totalRow.curSellGdtd || 0) + Number(totalRow.curSellKhqt || 0);
+    const sellConvPct = sellFunnelTotal > 0 ? Math.round((Number(totalRow.curSellXhd || 0) / sellFunnelTotal) * 100) : 0;
+    const completePnLRows = (gpFull.rows || []).filter((r) => r.revenue > 0 && r.hasCostData);
+    const avgGpPerCar = completePnLRows.length > 0 ? (cumGp / completePnLRows.length) : 0;
+
     const brandBarsHtml = brandRows.map((b) => {
       const pPrev = Math.round((b.prevSellXhd / maxBrandVal) * 100);
       const pCur = Math.round((b.curSellXhd / maxBrandVal) * 100);
@@ -1122,6 +1137,24 @@
           </div>
           <div class="kpi-value" style="color:var(--green-600)">${fmtNum(totalRow.internalMonth)} <small>/ ${fmtNum(totalRow.internalYear)} xe</small></div>
           <div class="kpi-meta">Lũy kế XHĐ xe nội bộ năm ${year}</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">Tốc độ quay vòng kho</div>
+            <span class="kpi-pill ${stockOver60 > 0 ? 'red' : stockOver30 > 0 ? 'amber' : 'green'}">${stockOver60 > 0 ? `${stockOver60} xe >60d` : stockOver30 > 0 ? `${stockOver30} xe >30d` : 'Tồn khỏe'}</span>
+          </div>
+          <div class="kpi-value ${avgStockDays > 45 ? 'accent-amber' : 'accent-blue'}">${fmtNum(avgStockDays)} <small>ngày TB</small></div>
+          <div class="kpi-meta">Tồn &gt;30 ngày: <strong>${fmtNum(stockOver30)}</strong> · &gt;60 ngày: <strong style="color:${stockOver60 > 0 ? 'var(--red-600)' : 'inherit'}">${fmtNum(stockOver60)}</strong> · Vốn: <strong>${fmtMoney(invData.totalCapital)}</strong></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <div class="kpi-label">Hiệu quả Chốt &amp; Lãi/xe</div>
+            <span class="kpi-pill blue">${fmtNum(completePnLRows.length)} xe đủ giá vốn</span>
+          </div>
+          <div class="kpi-value accent-green">${fmtMoney(avgGpPerCar)} <small>/xe TB</small></div>
+          <div class="kpi-meta">Chốt Mua: <strong>${buyConvPct}%</strong> · Chốt Bán: <strong>${sellConvPct}%</strong> (XHĐ/Phễu)</div>
         </div>
       </section>
 
@@ -1253,6 +1286,65 @@
               </div>
             </div>
           </section>
+
+          ${(() => {
+            const scored = (unitRows || []).map((u) => {
+              const actual = Number(u.curBuyKhd || 0) + Number(u.curSellXhd || 0);
+              const target = Number(u.tBuyKhd || 0) + Number(u.tSellXhd || 0);
+              const pct = target > 0 ? Math.round((actual / target) * 100) : (actual > 0 ? 100 : 0);
+              return { ...u, actual, target, pct };
+            });
+            const top5 = [...scored]
+              .sort((a, b) => (b.pct - a.pct) || (b.actual - a.actual) || (Number(b.curSellXhd || 0) - Number(a.curSellXhd || 0)))
+              .slice(0, 5);
+            const topKeys = new Set(top5.map((x) => x.label));
+            const lagPool = scored.filter((x) => !topKeys.has(x.label));
+            const bottom5 = (lagPool.length ? lagPool : [...scored])
+              .sort((a, b) => {
+                const aHasT = a.target > 0 ? 0 : 1;
+                const bHasT = b.target > 0 ? 0 : 1;
+                if (aHasT !== bHasT) return aHasT - bHasT;
+                return (a.pct - b.pct) || (a.actual - b.actual) || (Number(b.tonKho || 0) - Number(a.tonKho || 0));
+              })
+              .slice(0, 5);
+            const unitTypeLabel = isGroupOrRegion ? 'Công ty' : 'Showroom';
+            const rankRow = (r, isTop) => `
+              <tr>
+                <td><strong>${esc(r.label)}</strong></td>
+                <td class="num">${fmtNum(r.curBuyKhd || 0)} / ${fmtNum(r.curSellXhd || 0)}</td>
+                <td class="num">${fmtNum(r.tBuyKhd || 0)} / ${fmtNum(r.tSellXhd || 0)}</td>
+                <td class="num"><span class="badge ${isTop ? 'badge-green' : (r.pct < 30 ? 'badge-red' : 'badge-amber')}">${r.pct}% CT</span></td>
+              </tr>
+            `;
+            return `
+              <section class="grid-2-equal">
+                <div class="panel">
+                  <div class="panel-header">
+                    <h2 class="panel-title">🏆 Top 5 ${unitTypeLabel} Dẫn đầu (${esc(periodDesc)})</h2>
+                    <span class="badge badge-green">Hiệu suất cao</span>
+                  </div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>${unitTypeLabel}</th><th class="num">TH (M/B)</th><th class="num">CT (M/B)</th><th class="num">% Đạt</th></tr></thead>
+                      <tbody>${top5.length ? top5.map((r) => rankRow(r, true)).join('') : '<tr><td colspan="4" class="empty-state">Chưa có dữ liệu.</td></tr>'}</tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="panel">
+                  <div class="panel-header">
+                    <h2 class="panel-title">⚠ Top 5 ${unitTypeLabel} Cần đôn đốc (${esc(periodDesc)})</h2>
+                    <span class="badge badge-red">Cần hỗ trợ</span>
+                  </div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>${unitTypeLabel}</th><th class="num">TH (M/B)</th><th class="num">CT (M/B)</th><th class="num">% Đạt</th></tr></thead>
+                      <tbody>${bottom5.length ? bottom5.map((r) => rankRow(r, false)).join('') : '<tr><td colspan="4" class="empty-state">Chưa có dữ liệu.</td></tr>'}</tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+            `;
+          })()}
         `;
       })()}
     `;
