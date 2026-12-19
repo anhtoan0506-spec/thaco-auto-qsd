@@ -1,7 +1,10 @@
 node_modules
 .git
+.github
+.agents
 .vercel
 .env
 .env.*
+android-apk
 start-app.ps1
 *.log

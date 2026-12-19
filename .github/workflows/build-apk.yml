@@ -1,0 +1,79 @@
+name: Build Android APK (THACO AUTO QSD)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android-apk/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate THACO AUTO launcher icons
+        run: |
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow
+          python3 - << 'EOF'
+          import os
+          from PIL import Image, ImageDraw
+
+          logo = Image.open('assets/thaco-auto-logo.png').convert('RGBA')
+          sizes = {
+              'mipmap-mdpi': 48,
+              'mipmap-hdpi': 72,
+              'mipmap-xhdpi': 96,
+              'mipmap-xxhdpi': 144,
+              'mipmap-xxxhdpi': 192,
+          }
+          for folder, sz in sizes.items():
+              out_dir = os.path.join('android-apk/app/src/main/res', folder)
+              os.makedirs(out_dir, exist_ok=True)
+              canvas = Image.new('RGBA', (sz, sz), (255, 255, 255, 255))
+              # Add subtle navy top & bottom brand border accent
+              draw = ImageDraw.Draw(canvas)
+              bar_h = max(3, sz // 14)
+              draw.rectangle([0, 0, sz, bar_h], fill=(0, 34, 68, 255))
+              draw.rectangle([0, sz - bar_h, sz, sz], fill=(200, 16, 46, 255))
+              max_w = int(sz * 0.84)
+              max_h = int(sz * 0.56)
+              ratio = min(max_w / logo.width, max_h / logo.height)
+              nw, nh = max(1, int(logo.width * ratio)), max(1, int(logo.height * ratio))
+              resized = logo.resize((nw, nh), Image.LANCZOS)
+              ox = (sz - nw) // 2
+              oy = (sz - nh) // 2
+              canvas.paste(resized, (ox, oy), resized)
+              canvas.save(os.path.join(out_dir, 'ic_launcher.png'))
+          print("Icons generated successfully.")
+          EOF
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Android APK
+        working-directory: android-apk
+        run: gradle assembleDebug --no-daemon
+
+      - name: Copy & rename APK
+        run: |
+          cp android-apk/app/build/outputs/apk/debug/app-debug.apk THACO-AUTO-QSD.apk
+          ls -lh THACO-AUTO-QSD.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: THACO-AUTO-QSD-APK
+          path: THACO-AUTO-QSD.apk
+          retention-days: 30
