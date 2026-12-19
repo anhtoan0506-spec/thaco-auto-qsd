@@ -196,8 +196,8 @@
     const prevReg = regComp.value;
 
     const regionOptsHtml = `
-      <option value="REGION_NORTH">🗺 MIỀN BẮC (10 Công ty Phía Bắc)</option>
-      <option value="REGION_SOUTH">🗺 MIỀN NAM (11 Công ty Phía Nam)</option>
+      <option value="REGION_NORTH">MIỀN BẮC (10 Công ty Phía Bắc)</option>
+      <option value="REGION_SOUTH">MIỀN NAM (11 Công ty Phía Nam)</option>
     `;
     const compListHtml = state.companies.map((c) =>
       `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)} (${esc(c.region)})</option>`
@@ -344,13 +344,13 @@
       const showCompFilter = (isGlobalAdmin || isRegionAdmin) && (ui.adminTab === 'profit' || ui.adminTab === 'ledger');
       const showMonthFilter = ui.adminTab === 'profit' || ui.adminTab === 'ledger';
       filtersEl.innerHTML = `
-        ${isRegionAdmin ? `<span class="badge badge-blue" style="padding:6px 10px">🗺 ${esc(regionLabel)}</span>` : (!isGlobalAdmin && co ? `<span class="badge badge-blue" style="padding:6px 10px">🔒 ${esc(co.name)}</span>` : '')}
+        ${isRegionAdmin ? `<span class="badge badge-blue" style="padding:6px 10px">${esc(regionLabel)}</span>` : (!isGlobalAdmin && co ? `<span class="badge badge-blue" style="padding:6px 10px">${esc(co.name)}</span>` : '')}
         ${showCompFilter ? `<select id="top-filter-company">${compOpts.join('')}</select>` : ''}
         ${showMonthFilter ? `<select id="top-filter-month">${monthOpts.join('')}</select>` : ''}
         ${renderReportDateControls(user)}
         ${(!isGlobalAdmin && !isRegionAdmin && ui.adminTab === 'entry') ? '<button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>' : ''}
         ${isGlobalAdmin ? '<button class="btn btn-primary" id="btn-pull-master">↓ Kéo Sheet Tổng</button>' : ''}
-        <button type="button" class="btn btn-secondary" id="btn-change-pwd-top" title="Đổi mật khẩu tài khoản">🔒 Đổi mật khẩu</button>
+        <button type="button" class="btn btn-secondary" id="btn-change-pwd-top" title="Đổi mật khẩu tài khoản">Đổi mật khẩu</button>
       `;
 
       const coName = isRegionAdmin ? regionLabel : (co ? co.name : '');
@@ -453,10 +453,10 @@
       `;
 
       filtersEl.innerHTML = `
-        <span class="badge badge-blue" style="padding:6px 10px">🔒 ${esc(co.name)}</span>
+        <span class="badge badge-blue" style="padding:6px 10px">${esc(co.name)}</span>
         ${renderReportDateControls(user)}
         <button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>
-        <button type="button" class="btn btn-secondary" id="btn-change-pwd-top" title="Đổi mật khẩu tài khoản">🔒 Đổi mật khẩu</button>
+        <button type="button" class="btn btn-secondary" id="btn-change-pwd-top" title="Đổi mật khẩu tài khoản">Đổi mật khẩu</button>
       `;
 
       const cTitles = {
@@ -1423,7 +1423,7 @@
               <section class="grid-2-equal">
                 <div class="panel">
                   <div class="panel-header">
-                    <h2 class="panel-title">🏆 Top 5 ${unitTypeLabel} Dẫn đầu (${esc(periodDesc)})</h2>
+                    <h2 class="panel-title">Top 5 ${unitTypeLabel} Dẫn đầu (${esc(periodDesc)})</h2>
                     <span class="badge badge-green">Hiệu suất cao</span>
                   </div>
                   <div class="table-wrap">
@@ -1435,7 +1435,7 @@
                 </div>
                 <div class="panel">
                   <div class="panel-header">
-                    <h2 class="panel-title">⚠ Top 5 ${unitTypeLabel} Cần đôn đốc (${esc(periodDesc)})</h2>
+                    <h2 class="panel-title">Top 5 ${unitTypeLabel} Cần đôn đốc (${esc(periodDesc)})</h2>
                     <span class="badge badge-red">Cần hỗ trợ</span>
                   </div>
                   <div class="table-wrap">
@@ -1683,7 +1683,7 @@
             <input type="text" id="plan-pull-range" value="${esc(defaultRange)}" placeholder="Vùng ô (VD: BW1:DE250)" style="width:110px;padding:6px 9px;font-size:12.5px" />
             <button type="button" class="btn btn-sm btn-primary" id="btn-pull-plan-year" data-plan-pull-year="${planYear}">↓ Kéo Kế hoạch ${planYear} về App</button>
             <label class="btn btn-sm btn-success" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
-              📤 Tải file Excel (.xlsx)
+              Tải file Excel (.xlsx)
               <input type="file" id="plan-excel-upload-group" data-plan-excel-year="${planYear}" accept=".xlsx,.csv" style="display:none" />
             </label>
           </div>
@@ -1712,8 +1712,8 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${renderExpandAllBtn()}
-            <button class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / PDF</button>
-            ${isGlobalAdmin ? '<button class="btn btn-sm btn-primary" id="btn-export-report-sheet">📤 XUẤT BÁO CÁO</button>' : ''}
+            <button class="btn btn-sm btn-secondary" data-print-report="1">In / PDF</button>
+            ${isGlobalAdmin ? '<button class="btn btn-sm btn-primary" id="btn-export-report-sheet">XUẤT BÁO CÁO</button>' : ''}
           </div>
         </div>
         ${renderReportSubTabs()}
@@ -1775,7 +1775,7 @@
             <input type="text" id="co-plan-pull-range" value="BW1:DE120" placeholder="Vùng ô (VD: BW1:DE120)" style="width:105px;padding:6px 9px;font-size:12.5px" />
             <button type="button" class="btn btn-sm btn-primary" id="btn-pull-company-plan" data-co-plan-id="${esc(co.id)}" data-co-plan-year="${planYear}">↓ Kéo Kế hoạch ${planYear}</button>
             <label class="btn btn-sm btn-success" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
-              📤 Tải file Excel (.xlsx)
+              Tải file Excel (.xlsx)
               <input type="file" id="plan-excel-upload-company" data-co-excel-id="${esc(co.id)}" data-co-excel-year="${planYear}" accept=".xlsx,.csv" style="display:none" />
             </label>
           </div>
@@ -1804,7 +1804,7 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${renderExpandAllBtn()}
-            <button class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / Lưu PDF</button>
+            <button class="btn btn-sm btn-secondary" data-print-report="1">In / Lưu PDF</button>
           </div>
         </div>
         ${renderReportSubTabs()}
@@ -1954,12 +1954,12 @@
       <div class="panel targets-panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">🎯 Giao Chỉ tiêu Mua - Bán theo Showroom (${esc(activeCo.name)})</h2>
+            <h2 class="panel-title">Giao Chỉ tiêu Mua - Bán theo Showroom (${esc(activeCo.name)})</h2>
             <p class="muted">Bước 1: Chọn Năm, Showroom &amp; Tháng · Bước 2: Nhập số lượng xe theo từng Dòng xe · Bước 3: Bấm Lưu để tự động đổ về Báo cáo <strong>Kế hoạch ${yr}</strong></p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn btn-secondary" id="btn-reset-showroom-targets">Xóa</button>
-            <button type="button" class="btn btn-primary" id="btn-save-showroom-targets">💾 Lưu chỉ tiêu</button>
+            <button type="button" class="btn btn-primary" id="btn-save-showroom-targets">Lưu chỉ tiêu</button>
           </div>
         </div>
         <div class="panel-body">
@@ -2521,7 +2521,7 @@
               <input type="url" id="mc-appsScriptUrl" value="${esc(state.config.masterAppsScriptUrl)}" placeholder="https://script.google.com/macros/s/.../exec" />
             </label>
             <label class="span-4" style="grid-column:span 4">
-              <span>🔒 Khóa bảo mật API (API_SECRET_KEY — tùy chọn khi deploy rộng rãi, khớp với Script Properties trên Apps Script)</span>
+              <span>Khóa bảo mật API (API_SECRET_KEY — tùy chọn khi deploy rộng rãi, khớp với Script Properties trên Apps Script)</span>
               <input type="password" id="mc-apiSecretKey" value="${esc(state.config.apiSecretKey || '')}" autocomplete="off" placeholder="Để trống nếu chưa bật API_SECRET_KEY trên Apps Script; dán chuỗi bí mật khi deploy cho nhiều người dùng..." />
             </label>
             <div class="span-4" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
@@ -2538,7 +2538,7 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">🛡 Trung tâm Bảo mật &amp; Nhật ký Kiểm toán (Security Audit Log)</h2>
+            <h2 class="panel-title">Trung tâm Bảo mật &amp; Nhật ký Kiểm toán (Security Audit Log)</h2>
             <p class="muted">Mật khẩu mã hóa <strong>PBKDF2-SHA256 (100.000 vòng)</strong> · Tự khóa 5 phút nếu nhập sai 5 lần · Tự đăng xuất sau 30 phút không thao tác · CSP &amp; Chống Formula Injection đang bật</p>
           </div>
           <span class="badge badge-green">Bảo mật cao · Đang kích hoạt</span>
@@ -2564,7 +2564,7 @@
         <div class="panel">
           <div class="panel-header">
             <h2 class="panel-title">Mã nguồn google-apps-script/Code.gs (Sheet Tổng)</h2>
-            <button class="btn btn-sm btn-primary" id="btn-copy-gas">📋 Copy Code.gs</button>
+            <button class="btn btn-sm btn-primary" id="btn-copy-gas">Copy Code.gs</button>
           </div>
           <div class="panel-body">
             <pre class="code-box" id="gas-preview">// Đang tải...</pre>
@@ -2594,7 +2594,7 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">📥 Import Dữ liệu 2025, Thực hiện 2026 &amp; Kế hoạch 2026 từ 21 Link Google Sheets</h2>
+            <h2 class="panel-title">Import Dữ liệu 2025, Thực hiện 2026 &amp; Kế hoạch 2026 từ 21 Link Google Sheets</h2>
             <p class="muted">Chọn <strong>Chỉ sheet BÁO CÁO</strong> để đọc nhanh vùng <code>BW:DE</code> (bảng <strong>TỔNG</strong> công ty + toàn bộ các bảng <strong>Showroom</strong> xếp dọc phía dưới), hoặc <strong>Chỉ sheet DATA KH</strong> để kéo hồ sơ khách hàng</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -2611,7 +2611,7 @@
               <option value="2025">Chỉ năm 2025</option>
               <option value="ALL">Tất cả các năm</option>
             </select>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-import-all-links">🚀 Import hàng loạt các Cty đã dán Link</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-import-all-links">Import hàng loạt các Cty đã dán Link</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -2633,12 +2633,12 @@
                     <td class="num"><strong>${fmtNum(cnt)}</strong></td>
                     <td>
                       <div style="display:flex;gap:5px;flex-wrap:wrap">
-                        <button type="button" class="btn btn-sm btn-success" data-import-co-link="${esc(c.id)}">📥 Import Link</button>
+                        <button type="button" class="btn btn-sm btn-success" data-import-co-link="${esc(c.id)}">Import Link</button>
                         <label class="btn btn-sm btn-primary" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0" title="Tải file Excel (.xlsx/.csv) chứa bảng Kế hoạch 2026/2027 (BW:DE)">
-                          📤 Excel KH
+                          Excel KH
                           <input type="file" data-import-co-excel="${esc(c.id)}" accept=".xlsx,.csv" style="display:none" />
                         </label>
-                        <button type="button" class="btn btn-sm btn-secondary" data-edit-sr="${esc(c.id)}">✏ Showroom</button>
+                        <button type="button" class="btn btn-sm btn-secondary" data-edit-sr="${esc(c.id)}">Showroom</button>
                       </div>
                     </td>
                   </tr>
@@ -2835,7 +2835,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${showAdminImport ? `
               <label class="btn btn-sm btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin:0">
-                📤 Tải Excel (.xlsx)
+                Tải Excel (.xlsx)
                 <input type="file" id="ic-excel-upload" accept=".xlsx,.csv" style="display:none" />
               </label>
             ` : ''}
@@ -2847,7 +2847,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 16px;background:#f0f6fd;border-bottom:1px solid #bfdbfe">
             <strong style="font-size:12.5px;color:#002244">↓ Link Tồn kho (CUNG ỨNG BÁN HÀNG):</strong>
             <input type="url" id="ic-sheet-url" value="${esc(defaultSheetUrl)}" placeholder="Dán link Google Sheet chứa tab CUNG ỨNG BÁN HÀNG..." style="flex:1;min-width:240px;padding:6px 9px;font-size:12.5px" />
-            <button type="button" class="btn btn-sm btn-success" id="btn-import-internal-sheet">📥 Import xe Nội bộ (Chưa có khách)</button>
+            <button type="button" class="btn btn-sm btn-success" id="btn-import-internal-sheet">Import xe Nội bộ (Chưa có khách)</button>
           </div>
         ` : ''}
 
@@ -3053,8 +3053,8 @@
         <div class="panel-header"><h2 class="panel-title">1. Báo cáo Tổng hợp, Xuất Báo cáo &amp; Kéo Kế hoạch</h2></div>
         <div class="panel-body" style="line-height:1.7;font-size:13.5px">
           <ul style="margin:0;padding-left:20px">
-            <li><strong>Tab Báo cáo:</strong> Xem 6 báo cáo toàn Khối Bán Lẻ (2025–2027). Bấm nút <strong>📤 XUẤT BÁO CÁO</strong> để ghi đè toàn bộ 6 báo cáo sang tab <code>BAO_CAO_TAP_DOAN</code> trên Google Sheet Tổng.</li>
-            <li>Ở tab <strong>Kế hoạch 2026 / 2027</strong>: có thể kéo kế hoạch từ Google Sheet (<code>BW:DE</code>) hoặc bấm <strong>📤 Tải file Excel (.xlsx)</strong>.</li>
+            <li><strong>Tab Báo cáo:</strong> Xem 6 báo cáo toàn Khối Bán Lẻ (2025–2027). Bấm nút <strong>XUẤT BÁO CÁO</strong> để ghi đè toàn bộ 6 báo cáo sang tab <code>BAO_CAO_TAP_DOAN</code> trên Google Sheet Tổng.</li>
+            <li>Ở tab <strong>Kế hoạch 2026 / 2027</strong>: có thể kéo kế hoạch từ Google Sheet (<code>BW:DE</code>) hoặc bấm <strong>Tải file Excel (.xlsx)</strong>.</li>
             <li><strong>Tab Chỉ tiêu:</strong> Giao và theo dõi tiến độ chỉ tiêu Mua/Bán cho tất cả 21 Công ty &amp; từng Showroom.</li>
           </ul>
         </div>
@@ -3064,7 +3064,7 @@
         <div class="panel-header"><h2 class="panel-title">2. Quản lý Kho xe QSD Nội bộ (Import từ CUNG ỨNG BÁN HÀNG)</h2></div>
         <div class="panel-body" style="line-height:1.7;font-size:13.5px">
           <ul style="margin:0;padding-left:20px">
-            <li>Vào tab <strong>Kho xe QSD Nội bộ</strong> → dán Link Google Sheet chứa tab <code>CUNG ỨNG BÁN HÀNG</code> → bấm <strong>📥 Import xe Nội bộ (Chưa có khách)</strong> (hoặc tải file Excel <code>.xlsx</code>). Hệ thống tự lọc các xe <code>XE QSD NỘI BỘ</code> + <code>Chưa có khách</code> và không ghi đè mất xe cũ/xe đã bán.</li>
+            <li>Vào tab <strong>Kho xe QSD Nội bộ</strong> → dán Link Google Sheet chứa tab <code>CUNG ỨNG BÁN HÀNG</code> → bấm <strong>Import xe Nội bộ (Chưa có khách)</strong> (hoặc tải file Excel <code>.xlsx</code>). Hệ thống tự lọc các xe <code>XE QSD NỘI BỘ</code> + <code>Chưa có khách</code> và không ghi đè mất xe cũ/xe đã bán.</li>
             <li>Có thể bấm <strong>+ Thêm xe nội bộ</strong> để nhập tay xe phát sinh mới hoặc sửa trực tiếp cột <strong>Tình trạng đăng Website</strong>.</li>
           </ul>
         </div>
@@ -3075,7 +3075,7 @@
         <div class="panel-body" style="line-height:1.7;font-size:13.5px">
           <ul style="margin:0;padding-left:20px">
             <li><strong>Quản lý Tài khoản:</strong> Phê duyệt yêu cầu đăng ký <code>@thaco.com.vn</code>, cấp nhanh 4 loại tài khoản (<code>Admin</code>, <code>Quản trị Miền</code>, <code>Quản trị Công ty</code>, <code>TVBH</code>), đổi mật khẩu, khóa hoặc xóa tài khoản.</li>
-            <li><strong>Sheet Tổng &amp; 21 Cty:</strong> Cấu hình Link Sheet Tổng, Apps Script URL, khóa bảo mật <code>API_SECRET_KEY</code>. Chọn chế độ import <code>Chỉ sheet DATA KH</code> (tự dọn sạch hồ sơ import cũ trùng lặp trong năm đang chọn), <code>Chỉ sheet BÁO CÁO</code> (đọc vùng <code>BW:DE</code> xếp dọc Tổng + N Showroom), hoặc tải file <strong>📤 Excel KH</strong>.</li>
+            <li><strong>Sheet Tổng &amp; 21 Cty:</strong> Cấu hình Link Sheet Tổng, Apps Script URL, khóa bảo mật <code>API_SECRET_KEY</code>. Chọn chế độ import <code>Chỉ sheet DATA KH</code> (tự dọn sạch hồ sơ import cũ trùng lặp trong năm đang chọn), <code>Chỉ sheet BÁO CÁO</code> (đọc vùng <code>BW:DE</code> xếp dọc Tổng + N Showroom), hoặc tải file <strong>Excel KH</strong>.</li>
           </ul>
         </div>
       </div>
@@ -3096,7 +3096,7 @@
             </div>
             <p class="muted">${esc(roleMeta.desc)}</p>
           </div>
-          <button type="button" class="btn btn-sm btn-secondary" data-print-report="1">🖨 In / Lưu PDF</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-print-report="1">In / Lưu PDF</button>
         </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:14px">${bodyHtml}</div>
@@ -3308,7 +3308,7 @@
       const inv = window.Analytics.computeAvailableInternalCars(state.leads || [], state.internalInventory || [], companyId);
       const opts = [
         '<option value="">-- Chọn xe QSD Nội bộ đang có (hoặc chọn Xe khác) --</option>',
-        '<option value="__OTHER__">✏ Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
+        '<option value="__OTHER__">Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
       ];
       if (inv.available.length) {
         opts.push(`<optgroup label="Xe QSD Nội bộ chưa có khách (${inv.available.length} xe)">`);
@@ -3348,7 +3348,7 @@
     const inv = window.Analytics.computeInventoryCars(state.leads || [], coLeads, todayIso);
     const opts = [
       '<option value="">-- Chọn xe tồn kho hiện hữu (hoặc chọn Xe khác) --</option>',
-      '<option value="__OTHER__">✏ Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
+      '<option value="__OTHER__">Xe khác (Tự nhập tay thương hiệu, loại xe, phiên bản...)</option>'
     ];
     if (inv.cars.length) {
       opts.push(`<optgroup label="Xe đang tồn kho mua ngoài (${inv.cars.length} xe)">`);
@@ -3798,7 +3798,7 @@
       <div class="panel" style="border-left:4px solid var(--thaco-red)">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">🔔 Yêu cầu đăng ký chờ phê duyệt (${pending.length})</h2>
+            <h2 class="panel-title">Yêu cầu đăng ký chờ phê duyệt (${pending.length})</h2>
             <p class="muted">Người dùng đăng ký email @thaco.com.vn cần Quản trị chính phê duyệt và chọn loại tài khoản mới đăng nhập được</p>
           </div>
         </div>
@@ -3845,7 +3845,7 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">➕ Cấp nhanh tài khoản mới cho Công ty tỉnh thành</h2>
+            <h2 class="panel-title">Cấp nhanh tài khoản mới cho Công ty tỉnh thành</h2>
             <p class="muted">Mỗi công ty có thể tạo nhiều tài khoản: Tài khoản chính (xem tất cả tab) và Tài khoản phụ (chỉ nhập liệu KH)</p>
           </div>
         </div>
@@ -3867,8 +3867,8 @@
               <span>Đơn vị (Khối Bán Lẻ / Miền / Công ty) *</span>
               <select id="au-company" required>
                 <option value="ADMIN">👑 Khối Bán Lẻ (Admin toàn hệ thống)</option>
-                <option value="REGION_NORTH">🗺 MIỀN BẮC (10 Công ty Phía Bắc)</option>
-                <option value="REGION_SOUTH">🗺 MIỀN NAM (11 Công ty Phía Nam)</option>
+                <option value="REGION_NORTH">MIỀN BẮC (10 Công ty Phía Bắc)</option>
+                <option value="REGION_SOUTH">MIỀN NAM (11 Công ty Phía Nam)</option>
                 ${state.companies.map((c) => `<option value="${esc(c.id)}">${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
               </select>
             </label>
@@ -3935,7 +3935,7 @@
                             <option value="REGION_ADMIN" ${u.role === 'REGION_ADMIN' ? 'selected' : ''}>Quản trị Miền</option>
                             <option value="ADMIN" ${u.role === 'ADMIN' ? 'selected' : ''}>Admin</option>
                           </select>
-                          <button class="btn btn-sm btn-secondary" data-toggle-lock="${esc(u.id)}">${u.status === 'locked' ? '🔓 Mở khóa' : '🔒 Khóa'}</button>
+                          <button class="btn btn-sm btn-secondary" data-toggle-lock="${esc(u.id)}">${u.status === 'locked' ? '🔓 Mở khóa' : 'Khóa'}</button>
                           <button class="btn btn-sm btn-danger-ghost" data-del-user="${esc(u.id)}">Xóa</button>
                         ` : ''}
                       </div>
@@ -4013,7 +4013,7 @@
       }
     } catch (err) {
       console.error('View render error:', err);
-      root.innerHTML = `<div class="panel"><div class="panel-body"><div class="alert alert-error">⚠ Lỗi hiển thị tab: ${esc(err && err.message ? err.message : String(err))}</div></div></div>`;
+      root.innerHTML = `<div class="panel"><div class="panel-body"><div class="alert alert-error">Lỗi hiển thị tab: ${esc(err && err.message ? err.message : String(err))}</div></div></div>`;
     }
 
     bindDynamicEvents(state, scopedLeads, user);
@@ -4421,7 +4421,7 @@
       const url = document.getElementById('ic-sheet-url')?.value.trim();
       const orig = btnImportIc.textContent;
       btnImportIc.disabled = true;
-      btnImportIc.textContent = '⏳ Đang lọc & import...';
+      btnImportIc.textContent = 'Đang lọc & import...';
       try {
         const res = await window.SheetSync.importInternalInventoryFromGoogleSheet(url);
         toast(`Đã import ${res.matchedRows} xe QSD Nội bộ (Chưa có khách): +${res.added} mới, cập nhật ${res.updated}!`, 'success');
@@ -4438,7 +4438,7 @@
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       try {
-        toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+        toast(`Đang đọc file Excel "${file.name}"...`, 'info');
         const res = await window.SheetSync.importInternalInventoryFromExcelFile(file);
         toast(`Đã import ${res.matchedRows} xe QSD Nội bộ (Chưa có khách): +${res.added} mới, cập nhật ${res.updated}!`, 'success');
       } catch (err) {
@@ -4512,7 +4512,7 @@
     if (expReportSheet) expReportSheet.addEventListener('click', async () => {
       const origText = expReportSheet.textContent;
       expReportSheet.disabled = true;
-      expReportSheet.textContent = '⏳ Đang xuất TẤT CẢ báo cáo...';
+      expReportSheet.textContent = 'Đang xuất TẤT CẢ báo cáo...';
       try {
         const { year, month, day } = ui.reportDate;
         const res = await window.SheetSync.exportGroupReportToMasterSheet(state, year, month, day);
@@ -4534,7 +4534,7 @@
       const range = document.getElementById('co-plan-pull-range')?.value.trim();
       const orig = pullCoPlanBtn.textContent;
       pullCoPlanBtn.disabled = true;
-      pullCoPlanBtn.textContent = '⏳ Đang kéo...';
+      pullCoPlanBtn.textContent = 'Đang kéo...';
       try {
         const res = await window.SheetSync.pullCompanyPlanFromGoogleSheet(coId, url, tab, range, planYear);
         toast(`Đã kéo Kế hoạch ${planYear} (${res.tabName}!${res.range}): ${res.matchedBrands} Thương hiệu, ${res.matchedModels} Dòng xe & ${res.matchedShowrooms} Showroom!`, 'success');
@@ -4553,7 +4553,7 @@
       const coId = coExcelInp.dataset.coExcelId;
       const planYear = Number(coExcelInp.dataset.coExcelYear) || 2026;
       try {
-        toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+        toast(`Đang đọc file Excel "${file.name}"...`, 'info');
         const res = await window.SheetSync.importCompanyPlanFromExcelFile(coId, file, planYear);
         toast(`Đã import Excel "${res.fileName}" (${res.sheetName}): Kế hoạch ${res.planYears.join('/')} (${res.planBrands} TH, ${res.planModels} Dòng xe, ${res.planShowrooms} Showroom)!`, 'success');
       } catch (err) {
@@ -4571,7 +4571,7 @@
       const range = document.getElementById('plan-pull-range')?.value.trim();
       const orig = pullPlanBtn.textContent;
       pullPlanBtn.disabled = true;
-      pullPlanBtn.textContent = '⏳ Đang kéo...';
+      pullPlanBtn.textContent = 'Đang kéo...';
       try {
         const res = await window.SheetSync.pullPlan2026FromGoogleSheet(url, tab, range, planYear);
         toast(`Đã kéo Kế hoạch ${planYear} (${res.tabName}!${res.range}): ${res.matchedBrands} Thương hiệu, ${res.matchedModels} Dòng xe & ${res.matchedCompanies} Công ty!`, 'success');
@@ -4589,7 +4589,7 @@
       if (!file) return;
       const planYear = Number(grpExcelInp.dataset.planExcelYear) || 2026;
       try {
-        toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+        toast(`Đang đọc file Excel "${file.name}"...`, 'info');
         const res = await window.SheetSync.importGroupPlanFromExcelFile(file, planYear);
         toast(`Đã import Excel "${res.fileName}" (${res.sheetName}): ${res.matchedBrands} Thương hiệu, ${res.matchedModels} Dòng xe & ${res.matchedCompanies} Công ty!`, 'success');
       } catch (err) {
@@ -4654,7 +4654,7 @@
       }
       const orig = pushForceBtn.textContent;
       pushForceBtn.disabled = true;
-      pushForceBtn.textContent = `⏳ Đang đồng bộ ${state.leads.length} hồ sơ...`;
+      pushForceBtn.textContent = `Đang đồng bộ ${state.leads.length} hồ sơ...`;
       try {
         const res = await window.SheetSync.pushLeadsToMaster(state.leads, 'Khối Bán Lẻ (Chuẩn hóa)');
         toast(`Đã đồng bộ toàn bộ lên DATA_TONG: +${res.inserted || 0} mới, cập nhật ${res.updated || 0} dòng!`, 'success');
@@ -4700,7 +4700,7 @@
         const sheetMode = document.getElementById('import-sheet-mode')?.value || 'BOTH';
         const orig = btn.textContent;
         btn.disabled = true;
-        btn.textContent = '⏳ Đang đọc...';
+        btn.textContent = 'Đang đọc...';
         try {
           const res = await window.SheetSync.importFromCompanyGoogleSheet(cid, url, scope, sheetMode);
           const msgParts = [];
@@ -4729,7 +4729,7 @@
         const scope = document.getElementById('import-year-scope')?.value || '2026';
         const targetYear = scope === '2027' ? 2027 : 2026;
         try {
-          toast(`⏳ Đang đọc file Excel "${file.name}"...`, 'info');
+          toast(`Đang đọc file Excel "${file.name}"...`, 'info');
           const res = await window.SheetSync.importCompanyPlanFromExcelFile(cid, file, targetYear);
           toast(`Import Excel thành công ("${res.fileName}" · ${res.sheetName}): Kế hoạch ${res.planYears.join('/')} — ${res.planBrands} TH, ${res.planModels} Dòng xe, ${res.planShowrooms} Showroom!`, 'success');
         } catch (err) {
@@ -4757,7 +4757,7 @@
         importAllBtn.disabled = true;
         let totalAdded = 0, totalPlans = 0, totalErr = 0;
         for (let i = 0; i < targets.length; i++) {
-          importAllBtn.textContent = `⏳ Đang import (${i + 1}/${targets.length})...`;
+          importAllBtn.textContent = `Đang import (${i + 1}/${targets.length})...`;
           try {
             const r = await window.SheetSync.importFromCompanyGoogleSheet(targets[i].id, targets[i].url, scope, sheetMode);
             totalAdded += r.added || 0;
@@ -4768,7 +4768,7 @@
           }
         }
         importAllBtn.disabled = false;
-        importAllBtn.textContent = '🚀 Import hàng loạt các Cty đã dán Link';
+        importAllBtn.textContent = 'Import hàng loạt các Cty đã dán Link';
         const summary = sheetMode === 'BAO_CAO'
           ? `Đã cập nhật Kế hoạch từ BÁO CÁO cho ${totalPlans}/${targets.length} công ty`
           : (sheetMode === 'DATA_KH'
@@ -4927,7 +4927,7 @@
       const origText = submitBtn ? submitBtn.textContent : '';
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = '⏳ Đang đăng nhập...';
+        submitBtn.textContent = 'Đang đăng nhập...';
       }
       try {
         const companyId = document.getElementById('login-company').value;
