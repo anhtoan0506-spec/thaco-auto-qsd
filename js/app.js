@@ -714,11 +714,12 @@
       const gap = Math.max(0, circ - dash);
       const pct = ((it.value / total) * 100).toFixed(1);
       const seg = `
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent"
+        <circle class="donut-seg" cx="${cx}" cy="${cy}" r="${r}" fill="transparent"
           stroke="${it.color}" stroke-width="30"
           stroke-dasharray="${dash.toFixed(2)} ${gap.toFixed(2)}"
           stroke-dashoffset="${(-offset).toFixed(2)}"
-          transform="rotate(-90 ${cx} ${cy})">
+          transform="rotate(-90 ${cx} ${cy})"
+          data-brand="${esc(it.label)}" data-val="${it.value}" data-pct="${pct}">
           <title>${esc(it.label)}: ${it.value} xe (${pct}%)</title>
         </circle>
       `;
@@ -726,32 +727,15 @@
       return seg;
     }).join('');
 
-    const legend = items.map((it) => {
-      const pct = ((it.value / total) * 100).toFixed(1);
-      return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0">
-          <span style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px;color:#1e293b">
-            <span style="width:11px;height:11px;border-radius:3px;background:${it.color};display:inline-block;flex-shrink:0"></span>
-            ${esc(it.label)}
-          </span>
-          <span style="font-size:12.5px;color:#334155;white-space:nowrap">
-            <strong>${fmtNum(it.value)}</strong> xe <span class="muted">(${pct}%)</span>
-          </span>
-        </div>
-      `;
-    }).join('');
-
     return `
-      <div style="display:flex;align-items:center;justify-content:space-around;gap:20px;flex-wrap:wrap;padding:6px 4px">
-        <svg viewBox="0 0 220 220" style="width:205px;height:205px;flex-shrink:0" role="img" aria-label="Biểu đồ tròn cơ cấu xe bán ra theo thương hiệu">
+      <div class="donut-wrap" id="brand-donut-wrap">
+        <svg viewBox="0 0 220 220" style="width:215px;height:215px;max-width:100%" role="img" aria-label="Biểu đồ tròn cơ cấu xe bán ra theo thương hiệu">
           <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="#f1f5f9" stroke-width="30" />
           ${segments}
-          <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${fmtNum(total)}</text>
+          <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="25" font-weight="800" fill="#0f172a">${fmtNum(total)}</text>
           <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#64748b">xe XHĐ</text>
         </svg>
-        <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px">
-          ${legend}
-        </div>
+        <div class="donut-tooltip" id="brand-donut-tooltip" hidden></div>
       </div>
     `;
   }
@@ -858,7 +842,7 @@
 
     return `
       <div style="overflow-x:auto;padding-bottom:4px">
-        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;min-width:700px;height:auto;display:block" role="img" aria-label="Biểu đồ cột thực hiện mua vào và bán ra theo tháng">
+        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;min-width:520px;height:auto;display:block" role="img" aria-label="Biểu đồ cột thực hiện mua vào và bán ra theo tháng">
           ${gridParts.join('')}
           ${barParts.join('')}
           ${xLabels.join('')}
@@ -1244,28 +1228,30 @@
         } : (regionFilter ? (regionFilter === 'PHÍA BẮC' ? totalNorth : totalSouth) : totalShowrooms);
 
         return `
-          <div class="panel">
-            <div class="panel-header">
-              <h2 class="panel-title">Cơ cấu xe bán ra (XHĐ) theo Thương hiệu — ${esc(periodDesc)}</h2>
-              <span class="badge badge-blue">Tổng: ${fmtNum(totalRow.curSellXhd)} xe XHĐ</span>
-            </div>
-            <div class="panel-body">
-              ${renderBrandShareDonutChart(brandRows, periodDesc)}
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-header">
-              <h2 class="panel-title">${esc(monthlyChartTitle)}</h2>
-              <div class="legend-row" style="margin:0">
-                <span><i class="legend-dot" style="background:#d97706;border-radius:2px"></i>Mua vào (KHĐ)</span>
-                <span><i class="legend-dot" style="background:#0f8a5f;border-radius:2px"></i>Bán ra (XHĐ)</span>
+          <section class="grid-dash-charts">
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Cơ cấu bán ra (XHĐ) — ${esc(periodDesc)}</h2>
+                <span class="badge badge-blue">${fmtNum(totalRow.curSellXhd)} xe</span>
+              </div>
+              <div class="panel-body">
+                ${renderBrandShareDonutChart(brandRows, periodDesc)}
               </div>
             </div>
-            <div class="panel-body">
-              ${renderMonthlyBuySellBarChart(monthlyRows, year)}
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">${esc(monthlyChartTitle)}</h2>
+                <div class="legend-row" style="margin:0">
+                  <span><i class="legend-dot" style="background:#d97706;border-radius:2px"></i>Mua vào (KHĐ)</span>
+                  <span><i class="legend-dot" style="background:#0f8a5f;border-radius:2px"></i>Bán ra (XHĐ)</span>
+                </div>
+              </div>
+              <div class="panel-body">
+                ${renderMonthlyBuySellBarChart(monthlyRows, year)}
+              </div>
             </div>
-          </div>
+          </section>
 
           <div class="panel">
             <div class="panel-header">
@@ -3838,6 +3824,23 @@
     document.querySelectorAll('[data-company-tab]').forEach((b) => {
       b.addEventListener('click', () => { ui.companyTab = b.dataset.companyTab; autoHideSidebar(); render(); });
     });
+
+    const donutWrap = document.getElementById('brand-donut-wrap');
+    const donutTip = document.getElementById('brand-donut-tooltip');
+    if (donutWrap && donutTip) {
+      donutWrap.querySelectorAll('.donut-seg').forEach((seg) => {
+        const showTip = (e) => {
+          const rect = donutWrap.getBoundingClientRect();
+          donutTip.textContent = `${seg.dataset.brand}: ${seg.dataset.val} xe (${seg.dataset.pct}%)`;
+          donutTip.style.left = `${e.clientX - rect.left}px`;
+          donutTip.style.top = `${e.clientY - rect.top}px`;
+          donutTip.hidden = false;
+        };
+        seg.addEventListener('mouseenter', showTip);
+        seg.addEventListener('mousemove', showTip);
+        seg.addEventListener('mouseleave', () => { donutTip.hidden = true; });
+      });
+    }
 
     const adminActSelect = document.getElementById('admin-act-company');
     if (adminActSelect) {
