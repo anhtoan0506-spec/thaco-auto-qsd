@@ -40,7 +40,6 @@ jobs:
               out_dir = os.path.join('android-apk/app/src/main/res', folder)
               os.makedirs(out_dir, exist_ok=True)
               canvas = Image.new('RGBA', (sz, sz), (255, 255, 255, 255))
-              # Add subtle navy top & bottom brand border accent
               draw = ImageDraw.Draw(canvas)
               bar_h = max(3, sz // 14)
               draw.rectangle([0, 0, sz, bar_h], fill=(0, 34, 68, 255))
@@ -60,11 +59,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.10.2'
 
       - name: Build Android APK
         working-directory: android-apk
-        run: gradle assembleDebug --no-daemon
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Copy & rename APK
         run: |

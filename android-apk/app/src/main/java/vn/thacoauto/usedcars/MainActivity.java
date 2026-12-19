@@ -1,6 +1,7 @@
 package vn.thacoauto.usedcars;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
@@ -15,36 +16,18 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.ProgressBar;
 import android.widget.FrameLayout;
+import android.widget.ProgressBar;
 import android.widget.Toast;
 
-import androidx.activity.OnBackPressedCallback;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
-
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends Activity {
     private static final String APP_URL = "https://vibe-a420911b-42e95c-103-124-95-129.sslip.io/";
     private static final String APP_HOST = "vibe-a420911b-42e95c-103-124-95-129.sslip.io";
+    private static final int FILE_CHOOSER_REQ = 1001;
 
     private WebView webView;
     private ProgressBar progressBar;
     private ValueCallback<Uri[]> filePathCallback;
-
-    private final ActivityResultLauncher<Intent> fileChooserLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (filePathCallback == null) return;
-                Uri[] results = null;
-                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    Uri dataUri = result.getData().getData();
-                    if (dataUri != null) {
-                        results = new Uri[]{dataUri};
-                    }
-                }
-                filePathCallback.onReceiveValue(results);
-                filePathCallback = null;
-            });
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -133,7 +116,7 @@ public class MainActivity extends AppCompatActivity {
                 filePathCallback = callback;
                 try {
                     Intent intent = params.createIntent();
-                    fileChooserLauncher.launch(intent);
+                    startActivityForResult(intent, FILE_CHOOSER_REQ);
                     return true;
                 } catch (Exception e) {
                     filePathCallback = null;
@@ -154,21 +137,36 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack();
-                } else {
-                    finish();
-                }
-            }
-        });
-
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
             webView.loadUrl(APP_URL);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                Uri dataUri = data.getData();
+                if (dataUri != null) {
+                    results = new Uri[]{dataUri};
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
         }
     }
 

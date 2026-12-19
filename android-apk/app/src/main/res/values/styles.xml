@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ThacoAutoQSD" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="colorPrimary">#002244</item>
-        <item name="colorPrimaryDark">#002244</item>
-        <item name="colorAccent">#0057b8</item>
+    <style name="Theme.ThacoAutoQSD" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#002244</item>
+        <item name="android:colorPrimaryDark">#002244</item>
+        <item name="android:colorAccent">#0057b8</item>
         <item name="android:statusBarColor">#002244</item>
         <item name="android:navigationBarColor">#002244</item>
     </style>
