@@ -1257,6 +1257,7 @@ tr.grand-total td {
 
 .targets-table-scroll {
   width: 100%;
+  max-width: 920px;
   max-height: calc(100vh - 330px);
   min-height: 320px;
   overflow: auto;
@@ -1265,8 +1266,19 @@ tr.grand-total td {
 }
 
 .targets-table-scroll table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 700px;
   border-collapse: separate;
   border-spacing: 0;
+}
+
+.targets-table-scroll th,
+.targets-table-scroll td {
+  padding: 7px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .targets-table-scroll thead th {
@@ -1275,6 +1287,15 @@ tr.grand-total td {
   z-index: 6;
   background: #f1f5f9;
   box-shadow: inset 0 -2px 0 #cbd5e1;
+}
+
+.targets-table-scroll tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  background: #0f294a;
+  color: #ffffff;
+  font-weight: 700;
 }
 
 /* =====================================================================

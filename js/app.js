@@ -1874,12 +1874,12 @@
 
         mRowsHtml += `
           <tr>
-            <td style="padding-left:24px">${esc(model)}</td>
-            <td class="num" style="width:140px">
-              <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="buy" value="${mb || ''}" placeholder="0" style="width:96px;text-align:right;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
+            <td style="padding-left:24px" title="${esc(model)}">${esc(model)}</td>
+            <td class="num">
+              <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="buy" value="${mb || ''}" placeholder="0" style="width:84px;text-align:right;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
             </td>
-            <td class="num" style="width:140px">
-              <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="sell" value="${ms || ''}" placeholder="0" style="width:96px;text-align:right;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
+            <td class="num">
+              <input type="number" min="0" step="1" class="tgt-input" data-tgt-brand="${esc(brand)}" data-tgt-model="${esc(model)}" data-tgt-kind="sell" value="${ms || ''}" placeholder="0" style="width:84px;text-align:right;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-weight:600" />
             </td>
             <td class="num muted">${yb ? fmtNum(yb) : '—'}</td>
             <td class="num muted">${ys ? fmtNum(ys) : '—'}</td>
@@ -1895,8 +1895,8 @@
       rowsHtml += `
         <tr style="background:#fff8e1;font-weight:700">
           <td style="color:var(--navy-900)">▸ ${esc(brand)}</td>
-          <td class="num" style="color:var(--navy-900)">${fmtNum(bMonthBuy)}</td>
-          <td class="num" style="color:var(--green-600)">${fmtNum(bMonthSell)}</td>
+          <td class="num" style="color:var(--navy-900)" data-tgt-brand-buy="${esc(brand)}">${fmtNum(bMonthBuy)}</td>
+          <td class="num" style="color:var(--green-600)" data-tgt-brand-sell="${esc(brand)}">${fmtNum(bMonthSell)}</td>
           <td class="num">${fmtNum(bYearBuy)}</td>
           <td class="num">${fmtNum(bYearSell)}</td>
         </tr>
@@ -1963,52 +1963,61 @@
           </div>
         </div>
         <div class="panel-body">
-          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;max-width:920px">
             <label style="display:flex;flex-direction:column;gap:4px">
               <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Năm kế hoạch</span>
-              <select id="tgt-year" style="padding:7px 10px;font-size:13px;min-width:110px">${yearOpts}</select>
+              <select id="tgt-year" style="padding:7px 10px;font-size:13px;width:116px">${yearOpts}</select>
             </label>
             ${isAdminGlobal ? `
               <label style="display:flex;flex-direction:column;gap:4px">
                 <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Công ty tỉnh thành</span>
-                <select id="tgt-company" style="padding:7px 10px;font-size:13px;min-width:220px">${coOpts}</select>
+                <select id="tgt-company" style="padding:7px 10px;font-size:13px;width:220px">${coOpts}</select>
               </label>
             ` : ''}
-            <label style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:220px">
+            <label style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:200px">
               <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Showroom cần giao chỉ tiêu (${showrooms.length} SR)</span>
-              <select id="tgt-showroom" style="padding:7px 10px;font-size:13px">${srOpts}</select>
+              <select id="tgt-showroom" style="padding:7px 10px;font-size:13px;width:100%">${srOpts}</select>
             </label>
             <label style="display:flex;flex-direction:column;gap:4px">
               <span style="font-size:12px;font-weight:700;color:var(--text-muted)">Tháng cần nhập</span>
-              <select id="tgt-month" style="padding:7px 10px;font-size:13px;min-width:120px">${monthOpts}</select>
+              <select id="tgt-month" style="padding:7px 10px;font-size:13px;width:116px">${monthOpts}</select>
             </label>
-            <div style="margin-left:auto;text-align:right;font-size:12.5px">
-              <div class="muted">Tổng SR <strong>${esc(sr)}</strong> (T${mo}/${yr})</div>
-              <div style="font-size:15px;font-weight:800;color:var(--navy-900)">Mua: <span style="color:#d97706">${fmtNum(grandMonthBuy)}</span> · Bán: <span style="color:#16a34a">${fmtNum(grandMonthSell)}</span></div>
+            <div style="min-width:190px;text-align:right;font-size:12.5px">
+              <div class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto" title="${esc(sr)}">Tổng <strong>${esc(sr)}</strong> (T${mo}/${yr})</div>
+              <div style="font-size:15px;font-weight:700;color:var(--navy-900);font-variant-numeric:tabular-nums">Mua: <span id="tgt-live-buy" style="color:#d97706">${fmtNum(grandMonthBuy)}</span> · Bán: <span id="tgt-live-sell" style="color:#16a34a">${fmtNum(grandMonthSell)}</span></div>
             </div>
           </div>
 
           <div class="targets-table-scroll">
             <table>
+              <colgroup>
+                <col style="width:32%" />
+                <col style="width:17%" />
+                <col style="width:17%" />
+                <col style="width:17%" />
+                <col style="width:17%" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Thương hiệu / Dòng xe</th>
-                  <th class="num">Chỉ tiêu Mua KHĐ (T${mo}/${yr})</th>
-                  <th class="num">Chỉ tiêu Bán XHĐ (T${mo}/${yr})</th>
-                  <th class="num">Lũy kế Mua cả năm ${yr} (SR này)</th>
-                  <th class="num">Lũy kế Bán cả năm ${yr} (SR này)</th>
+                  <th class="num">Mua KHĐ (T${mo}/${yr})</th>
+                  <th class="num">Bán XHĐ (T${mo}/${yr})</th>
+                  <th class="num">Lũy kế Mua ${yr}</th>
+                  <th class="num">Lũy kế Bán ${yr}</th>
                 </tr>
               </thead>
               <tbody>
                 ${rowsHtml}
-                <tr style="background:#0f294a;color:#fff;font-weight:800">
-                  <td>TỔNG SHOWROOM: ${esc(sr)}</td>
-                  <td class="num">${fmtNum(grandMonthBuy)}</td>
-                  <td class="num">${fmtNum(grandMonthSell)}</td>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td title="TỔNG SHOWROOM: ${esc(sr)}">TỔNG: ${esc(sr)}</td>
+                  <td class="num" id="tgt-foot-buy">${fmtNum(grandMonthBuy)}</td>
+                  <td class="num" id="tgt-foot-sell">${fmtNum(grandMonthSell)}</td>
                   <td class="num">${fmtNum(grandYearBuy)}</td>
                   <td class="num">${fmtNum(grandYearSell)}</td>
                 </tr>
-              </tbody>
+              </tfoot>
             </table>
           </div>
         </div>
@@ -4308,6 +4317,41 @@
     });
 
     const saveTgtBtn = document.getElementById('btn-save-showroom-targets');
+    const tgtInputs = document.querySelectorAll('.tgt-input');
+    if (tgtInputs.length) {
+      const recalcTargetTotals = () => {
+        const brandBuy = {};
+        const brandSell = {};
+        let totBuy = 0;
+        let totSell = 0;
+        tgtInputs.forEach((inp) => {
+          const br = inp.dataset.tgtBrand;
+          const v = Math.max(0, Number(inp.value) || 0);
+          if (inp.dataset.tgtKind === 'buy') {
+            brandBuy[br] = (brandBuy[br] || 0) + v;
+            totBuy += v;
+          } else {
+            brandSell[br] = (brandSell[br] || 0) + v;
+            totSell += v;
+          }
+        });
+        document.querySelectorAll('[data-tgt-brand-buy]').forEach((el) => {
+          el.textContent = fmtNum(brandBuy[el.dataset.tgtBrandBuy] || 0);
+        });
+        document.querySelectorAll('[data-tgt-brand-sell]').forEach((el) => {
+          el.textContent = fmtNum(brandSell[el.dataset.tgtBrandSell] || 0);
+        });
+        const lb = document.getElementById('tgt-live-buy');
+        const ls = document.getElementById('tgt-live-sell');
+        const fb = document.getElementById('tgt-foot-buy');
+        const fs = document.getElementById('tgt-foot-sell');
+        if (lb) lb.textContent = fmtNum(totBuy);
+        if (ls) ls.textContent = fmtNum(totSell);
+        if (fb) fb.textContent = fmtNum(totBuy);
+        if (fs) fs.textContent = fmtNum(totSell);
+      };
+      tgtInputs.forEach((inp) => inp.addEventListener('input', recalcTargetTotals));
+    }
     if (saveTgtBtn) saveTgtBtn.addEventListener('click', () => {
       const map = new Map();
       document.querySelectorAll('.tgt-input').forEach((inp) => {
