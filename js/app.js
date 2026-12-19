@@ -676,26 +676,138 @@
       .trim();
   }
 
-  function renderUnitComboChart(rows, curLabel, prevLabel) {
-    if (!rows || !rows.length) {
+  function renderBrandShareDonutChart(brandRows, periodLabel) {
+    const palette = {
+      KIA: '#2563eb',
+      MAZDA: '#10b981',
+      PEUGEOT: '#f59e0b',
+      BMW: '#6366f1',
+      MINI: '#ec4899'
+    };
+    const fallbackColors = ['#8b5cf6', '#14b8a6', '#f97316', '#06b6d4', '#64748b'];
+    const items = (brandRows || [])
+      .map((b, idx) => ({
+        label: b.label,
+        value: Number(b.curSellXhd || 0),
+        color: palette[String(b.label || '').toUpperCase()] || fallbackColors[idx % fallbackColors.length]
+      }))
+      .filter((x) => x.value > 0);
+    const total = items.reduce((sum, x) => sum + x.value, 0);
+
+    if (!total) {
+      return `
+        <div style="display:flex;align-items:center;justify-content:center;min-height:210px;color:#64748b;font-size:13px">
+          Chưa có xe xuất hóa đơn (XHĐ) trong ${esc(periodLabel)}.
+        </div>
+      `;
+    }
+
+    const cx = 110;
+    const cy = 110;
+    const r = 74;
+    const circ = 2 * Math.PI * r;
+    let offset = 0;
+
+    const segments = items.map((it) => {
+      const frac = it.value / total;
+      const dash = frac * circ;
+      const gap = Math.max(0, circ - dash);
+      const pct = ((it.value / total) * 100).toFixed(1);
+      const seg = `
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent"
+          stroke="${it.color}" stroke-width="30"
+          stroke-dasharray="${dash.toFixed(2)} ${gap.toFixed(2)}"
+          stroke-dashoffset="${(-offset).toFixed(2)}"
+          transform="rotate(-90 ${cx} ${cy})">
+          <title>${esc(it.label)}: ${it.value} xe (${pct}%)</title>
+        </circle>
+      `;
+      offset += dash;
+      return seg;
+    }).join('');
+
+    const legend = items.map((it) => {
+      const pct = ((it.value / total) * 100).toFixed(1);
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0">
+          <span style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px;color:#1e293b">
+            <span style="width:11px;height:11px;border-radius:3px;background:${it.color};display:inline-block;flex-shrink:0"></span>
+            ${esc(it.label)}
+          </span>
+          <span style="font-size:12.5px;color:#334155;white-space:nowrap">
+            <strong>${fmtNum(it.value)}</strong> xe <span class="muted">(${pct}%)</span>
+          </span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-around;gap:20px;flex-wrap:wrap;padding:6px 4px">
+        <svg viewBox="0 0 220 220" style="width:205px;height:205px;flex-shrink:0" role="img" aria-label="Biểu đồ tròn cơ cấu xe bán ra theo thương hiệu">
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="#f1f5f9" stroke-width="30" />
+          ${segments}
+          <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${fmtNum(total)}</text>
+          <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#64748b">xe XHĐ</text>
+        </svg>
+        <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px">
+          ${legend}
+        </div>
+      </div>
+    `;
+  }
+
+  function computeMonthlyBuySellSeries(leads, year) {
+    const months = Array.from({ length: 12 }, (_, idx) => ({
+      month: idx + 1,
+      label: `T${idx + 1}`,
+      buyKhd: 0,
+      sellXhd: 0
+    }));
+    const parseYm = (dateStr, monthStr) => {
+      const m1 = String(dateStr || '').match(/^(\d{4})-(\d{1,2})/);
+      if (m1) return { y: Number(m1[1]), m: Number(m1[2]) };
+      const m2 = String(monthStr || '').match(/^(\d{4})-(\d{1,2})/);
+      if (m2) return { y: Number(m2[1]), m: Number(m2[2]) };
+      return null;
+    };
+    (leads || []).forEach((l) => {
+      const s = l.sellUsed || {};
+      if (String(s.statusLast || '').trim().toUpperCase() === 'BOOKING') {
+        const bYm = parseYm(s.buyDate, s.buyMonth);
+        if (bYm && bYm.y === year && bYm.m >= 1 && bYm.m <= 12) {
+          months[bYm.m - 1].buyKhd += 1;
+        }
+      }
+      const b = l.buyUsed || {};
+      if (String(b.statusLast || '').trim().toUpperCase() !== 'FAIL') {
+        const sYm = parseYm(b.invoiceDate, b.invoiceMonth);
+        if (sYm && sYm.y === year && sYm.m >= 1 && sYm.m <= 12) {
+          months[sYm.m - 1].sellXhd += 1;
+        }
+      }
+    });
+    return months;
+  }
+
+  function renderMonthlyBuySellBarChart(monthlyRows, year) {
+    if (!monthlyRows || !monthlyRows.length) {
       return '<div class="empty-state">Chưa có dữ liệu biểu đồ.</div>';
     }
-    const n = rows.length;
+    const n = monthlyRows.length;
     const padL = 44;
     const padR = 20;
     const padT = 26;
-    const padB = 64;
-    const plotH = 210;
-    const slotW = Math.max(44, Math.min(72, Math.floor(960 / Math.max(1, n))));
-    const svgW = Math.max(680, padL + padR + n * slotW);
+    const padB = 40;
+    const plotH = 215;
+    const slotW = 74;
+    const svgW = padL + padR + n * slotW;
     const svgH = padT + plotH + padB;
 
-    const rawMax = Math.max(1, ...rows.map((r) => Math.max(Number(r.curSellXhd || 0), Number(r.prevSellXhd || 0))));
+    const rawMax = Math.max(1, ...monthlyRows.map((r) => Math.max(Number(r.buyKhd || 0), Number(r.sellXhd || 0))));
     const step = rawMax <= 10 ? 2 : rawMax <= 25 ? 5 : rawMax <= 50 ? 10 : rawMax <= 120 ? 20 : Math.ceil(rawMax / 5 / 10) * 10;
     const yMax = Math.max(step, Math.ceil(rawMax / step) * step);
     const yOf = (val) => padT + plotH - (Number(val || 0) / yMax) * plotH;
 
-    // Horizontal gridlines + Y ticks
     const gridParts = [];
     for (let v = 0; v <= yMax; v += step) {
       const y = yOf(v).toFixed(1);
@@ -705,53 +817,43 @@
       );
     }
 
-    const barW = Math.max(14, Math.min(28, Math.floor(slotW * 0.48)));
+    const barW = 22;
+    const gap = 5;
     const barParts = [];
-    const linePts = [];
-    const dotParts = [];
     const xLabels = [];
 
-    rows.forEach((r, idx) => {
+    monthlyRows.forEach((r, idx) => {
       const cx = padL + idx * slotW + slotW / 2;
-      const curVal = Number(r.curSellXhd || 0);
-      const prevVal = Number(r.prevSellXhd || 0);
-      const yCur = yOf(curVal);
-      const yPrev = yOf(prevVal);
-      const barH = Math.max(0, padT + plotH - yCur);
-      const shortLbl = shortUnitLabel(r.label);
-      const tip = `${r.label}&#10;${curLabel}: Mua ${r.curBuyKhd || 0} / Bán XHĐ ${curVal}&#10;${prevLabel}: Mua ${r.prevBuyKhd || 0} / Bán XHĐ ${prevVal}`;
+      const buyVal = Number(r.buyKhd || 0);
+      const sellVal = Number(r.sellXhd || 0);
+      const yBuy = yOf(buyVal);
+      const ySell = yOf(sellVal);
+      const hBuy = Math.max(0, padT + plotH - yBuy);
+      const hSell = Math.max(0, padT + plotH - ySell);
+      const xBuy = cx - barW - gap / 2;
+      const xSell = cx + gap / 2;
+      const tip = `Tháng ${r.month}/${year}\nMua vào (KHĐ): ${buyVal} xe\nBán ra (XHĐ): ${sellVal} xe`;
 
       barParts.push(`
         <g>
           <title>${esc(tip)}</title>
-          <rect x="${(cx - barW / 2).toFixed(1)}" y="${yCur.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="3" fill="#0057b8" fill-opacity="0.88" />
-          ${curVal > 0 ? `<text x="${cx.toFixed(1)}" y="${(yCur - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#002244">${curVal}</text>` : ''}
+          <rect x="${xBuy.toFixed(1)}" y="${yBuy.toFixed(1)}" width="${barW}" height="${hBuy.toFixed(1)}" rx="3" fill="#d97706" fill-opacity="0.9" />
+          ${buyVal > 0 ? `<text x="${(xBuy + barW / 2).toFixed(1)}" y="${(yBuy - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">${buyVal}</text>` : ''}
+          <rect x="${xSell.toFixed(1)}" y="${ySell.toFixed(1)}" width="${barW}" height="${hSell.toFixed(1)}" rx="3" fill="#0f8a5f" fill-opacity="0.9" />
+          ${sellVal > 0 ? `<text x="${(xSell + barW / 2).toFixed(1)}" y="${(ySell - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#065f46">${sellVal}</text>` : ''}
         </g>
       `);
 
-      linePts.push(`${cx.toFixed(1)},${yPrev.toFixed(1)}`);
-      const showPrevLbl = prevVal > 0 && Math.abs(yPrev - yCur) > 13;
-      dotParts.push(`
-        <g>
-          <title>${esc(tip)}</title>
-          <circle cx="${cx.toFixed(1)}" cy="${yPrev.toFixed(1)}" r="4.2" fill="#d71920" stroke="#ffffff" stroke-width="1.8" />
-          ${showPrevLbl ? `<text x="${cx.toFixed(1)}" y="${(yPrev - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">${prevVal}</text>` : ''}
-        </g>
-      `);
-
-      const labelY = padT + plotH + 14;
       xLabels.push(
-        `<text x="${cx.toFixed(1)}" y="${labelY}" text-anchor="end" font-size="10.5" font-weight="600" fill="#334155" transform="rotate(-32 ${cx.toFixed(1)} ${labelY})">${esc(shortLbl)}</text>`
+        `<text x="${cx.toFixed(1)}" y="${padT + plotH + 18}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">${esc(r.label)}</text>`
       );
     });
 
     return `
       <div style="overflow-x:auto;padding-bottom:4px">
-        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;min-width:${Math.min(svgW, 760)}px;height:auto;display:block" role="img" aria-label="Biểu đồ thực hiện dạng cột kết hợp đường">
+        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;min-width:700px;height:auto;display:block" role="img" aria-label="Biểu đồ cột thực hiện mua vào và bán ra theo tháng">
           ${gridParts.join('')}
           ${barParts.join('')}
-          <polyline fill="none" stroke="#d71920" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${linePts.join(' ')}" />
-          ${dotParts.join('')}
           ${xLabels.join('')}
         </svg>
       </div>
@@ -1092,11 +1194,14 @@
 
       ${(() => {
         const unitRows = isGroupOrRegion ? [...northRows, ...southRows] : showroomRows;
-        const unitChartTitle = isAdmin
-          ? `Biểu đồ Thực hiện theo 21 Công ty Tỉnh thành (${curLabelShort} vs ${prevLabelShort})`
+        const monthlyRows = computeMonthlyBuySellSeries(dashLeads, year);
+        const scopeName = isAdmin
+          ? 'Khối Bán Lẻ (21 Công ty)'
           : regionFilter
-            ? `Biểu đồ Thực hiện các Công ty ${regionFilter} (${curLabelShort} vs ${prevLabelShort})`
-            : `Biểu đồ Thực hiện theo Showroom — ${activeCo ? activeCo.name : ''} (${curLabelShort} vs ${prevLabelShort})`;
+            ? regionFilter
+            : (activeCo ? activeCo.name : '');
+        const periodDesc = isDashAll ? `Cả năm ${year}` : `Tháng ${month}/${year}`;
+        const monthlyChartTitle = `Biểu đồ Thực hiện Mua vào & Bán ra theo tháng — Năm ${year}${scopeName ? ' (' + scopeName + ')' : ''}`;
         const unitTableTitle = isAdmin
           ? 'Bảng tổng hợp 21 Công ty Tỉnh thành (Phía Bắc & Phía Nam)'
           : regionFilter
@@ -1134,14 +1239,24 @@
         return `
           <div class="panel">
             <div class="panel-header">
-              <h2 class="panel-title">${esc(unitChartTitle)}</h2>
+              <h2 class="panel-title">Cơ cấu xe bán ra (XHĐ) theo Thương hiệu — ${esc(periodDesc)}</h2>
+              <span class="badge badge-blue">Tổng: ${fmtNum(totalRow.curSellXhd)} xe XHĐ</span>
+            </div>
+            <div class="panel-body">
+              ${renderBrandShareDonutChart(brandRows, periodDesc)}
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">${esc(monthlyChartTitle)}</h2>
               <div class="legend-row" style="margin:0">
-                <span><i class="legend-dot" style="background:#0057b8;border-radius:2px"></i>Thực hiện ${curLabelShort} (Cột - Bán XHĐ)</span>
-                <span><i class="legend-dot" style="background:#d71920"></i>Thực hiện ${prevLabelShort} (Đường - Bán XHĐ)</span>
+                <span><i class="legend-dot" style="background:#d97706;border-radius:2px"></i>Mua vào (KHĐ)</span>
+                <span><i class="legend-dot" style="background:#0f8a5f;border-radius:2px"></i>Bán ra (XHĐ)</span>
               </div>
             </div>
             <div class="panel-body">
-              ${renderUnitComboChart(unitRows, curLabelShort, prevLabelShort)}
+              ${renderMonthlyBuySellBarChart(monthlyRows, year)}
             </div>
           </div>
 
