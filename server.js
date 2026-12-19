@@ -1,10 +1,14 @@
 // Node.js production server for Vibe Hosting (Nhân Hòa) & self-hosted deployments
-// Serves static frontend assets and mounts the Web-standard /api/* handlers.
+// Serves static frontend assets (with Gzip + in-memory cache) and mounts Web-standard /api/* handlers.
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
+const gzipAsync = promisify(zlib.gzip);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
@@ -24,6 +28,9 @@ const MIME_TYPES = {
   '.gs': 'text/plain; charset=utf-8'
 };
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.svg', '.gs']);
+const staticCache = new Map();
+
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -41,6 +48,10 @@ const API_ROUTES = {
   '/api/gsheet-import': () => import('./api/gsheet-import.js'),
   '/api/gsheet-plan': () => import('./api/gsheet-plan.js')
 };
+
+function acceptsGzip(req) {
+  return /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+}
 
 function readBodyBuffer(req) {
   return new Promise((resolve, reject) => {
@@ -71,6 +82,22 @@ function isAllowedStaticPath(relPath) {
   );
 }
 
+async function getCachedStatic(normalized, filePath) {
+  const hit = staticCache.get(normalized);
+  if (hit) return hit;
+
+  const raw = await fs.readFile(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  const cacheCtrl = ext === '.html' ? 'no-cache' : 'public, max-age=86400';
+  const etag = `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"`;
+  const gzipped = (COMPRESSIBLE_EXTS.has(ext) && raw.length >= 1024) ? await gzipAsync(raw) : null;
+
+  const entry = { raw, gzipped, mime, cacheCtrl, etag };
+  staticCache.set(normalized, entry);
+  return entry;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const proto = (req.headers['x-forwarded-proto'] || 'http').toString().split(',')[0].trim();
@@ -84,7 +111,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // API routes
+    // API routes (never cached; Gzip-compressed for large JSON/SQL payloads)
     if (API_ROUTES[pathname]) {
       const mod = await API_ROUTES[pathname]();
       const method = (req.method || 'GET').toUpperCase();
@@ -112,11 +139,17 @@ const server = http.createServer(async (req, res) => {
       const outHeaders = { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' };
       const setCookies = typeof webRes.headers.getSetCookie === 'function' ? webRes.headers.getSetCookie() : [];
       webRes.headers.forEach((val, key) => {
-        if (key.toLowerCase() !== 'set-cookie') outHeaders[key] = val;
+        if (key.toLowerCase() !== 'set-cookie' && key.toLowerCase() !== 'content-length') outHeaders[key] = val;
       });
       if (setCookies.length) outHeaders['Set-Cookie'] = setCookies;
 
-      const buf = Buffer.from(await webRes.arrayBuffer());
+      let buf = Buffer.from(await webRes.arrayBuffer());
+      const cType = String(outHeaders['Content-Type'] || outHeaders['content-type'] || '');
+      if (acceptsGzip(req) && buf.length >= 1024 && /json|text|sql|javascript/i.test(cType)) {
+        buf = await gzipAsync(buf);
+        outHeaders['Content-Encoding'] = 'gzip';
+        outHeaders['Vary'] = 'Accept-Encoding';
+      }
       res.writeHead(webRes.status, outHeaders);
       res.end(buf);
       return;
@@ -128,7 +161,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Static files
+    // Static files (Gzip + in-memory cache + ETag)
     const relPath = decodeURIComponent(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
     const normalized = path.posix.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
     if (normalized.includes('..') || !isAllowedStaticPath(normalized)) {
@@ -144,16 +177,28 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const data = await fs.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    const mime = MIME_TYPES[ext] || 'application/octet-stream';
-    const cacheCtrl = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
-    res.writeHead(200, {
+    const entry = await getCachedStatic(normalized, filePath);
+    if (req.headers['if-none-match'] === entry.etag) {
+      res.writeHead(304, { ...SECURITY_HEADERS, ETag: entry.etag, 'Cache-Control': entry.cacheCtrl });
+      res.end();
+      return;
+    }
+
+    const headers = {
       ...SECURITY_HEADERS,
-      'Content-Type': mime,
-      'Cache-Control': cacheCtrl
-    });
-    res.end(data);
+      'Content-Type': entry.mime,
+      'Cache-Control': entry.cacheCtrl,
+      ETag: entry.etag
+    };
+    if (entry.gzipped && acceptsGzip(req)) {
+      headers['Content-Encoding'] = 'gzip';
+      headers['Vary'] = 'Accept-Encoding';
+      res.writeHead(200, headers);
+      res.end(entry.gzipped);
+    } else {
+      res.writeHead(200, headers);
+      res.end(entry.raw);
+    }
   } catch (err) {
     if (err && err.code === 'ENOENT') {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

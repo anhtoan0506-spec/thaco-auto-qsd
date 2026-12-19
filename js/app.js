@@ -1387,7 +1387,7 @@
         <table class="exec-table">
           <thead>
             <tr><th colspan="35" class="${bannerClass}">${esc(titleBanner)}</th></tr>
-            <tr><th rowspan="2" class="col-sticky">THƯƠNG HIỆU / DÒNG XE &amp; CÔNG TY</th>${headerTop}</tr>
+            <tr><th rowspan="2" class="col-sticky">THƯƠNG HIỆU / DÒNG XE</th>${headerTop}</tr>
             <tr>${headerSub}</tr>
           </thead>
           <tbody>
@@ -1407,7 +1407,7 @@
     if (ui.reportSubTab === 'actual2024') ui.reportSubTab = 'realtime';
     return `
       <div class="tabs">
-        <button class="tab-btn ${ui.reportSubTab === 'realtime' ? 'active' : ''}" data-rpt-sub="realtime">1. Báo cáo Real-time (25 cột)</button>
+        <button class="tab-btn ${ui.reportSubTab === 'realtime' ? 'active' : ''}" data-rpt-sub="realtime">1. Báo cáo Real-time</button>
         <button class="tab-btn ${ui.reportSubTab === 'plan2027' ? 'active' : ''}" data-rpt-sub="plan2027">2. Kế hoạch 2027</button>
         <button class="tab-btn ${ui.reportSubTab === 'actual2027' ? 'active' : ''}" data-rpt-sub="actual2027">3. Thực hiện 2027</button>
         <button class="tab-btn ${ui.reportSubTab === 'plan' ? 'active' : ''}" data-rpt-sub="plan">4. Kế hoạch 2026</button>
@@ -1438,7 +1438,7 @@
         </div>
         <div class="exec-table-wrap">
           <table class="exec-table">
-            ${render25ColHeader('THƯƠNG HIỆU / DÒNG XE & CÔNG TY')}
+            ${render25ColHeader('THƯƠNG HIỆU / DÒNG XE')}
             <tbody>
               ${renderBrandRows25WithExpand(grp.brandRows, isGlobalAdmin)}
               ${render25ColRow(grp.totalBrands, false)}
