@@ -380,15 +380,66 @@
     return out;
   }
 
-  function getShowroomForecastSum(state, year, month, companyId, srName) {
-    const prefix = `${year}-${month}:${companyId}:SR:`;
+  function buildInvoicedVinMap(leads) {
+    const invoicedVinMap = new Map();
+    (leads || []).forEach((l) => {
+      if (!isSellInvoiced(l)) return;
+      const invYm = parseYMD(l.buyUsed?.invoiceDate);
+      const vin = norm(l.buyUsed?.vin);
+      if (vin && invYm) invoicedVinMap.set(vin, invYm);
+    });
+    return invoicedVinMap;
+  }
+
+  function buildTargetForecastIndex(targets) {
+    const byCoMonth = new Map();
+    const entries = Object.entries(targets || {});
+    for (let i = 0; i < entries.length; i++) {
+      const k = entries[i][0];
+      const val = entries[i][1];
+      const srIdx = k.indexOf(':SR:');
+      if (srIdx === -1) continue;
+      const ymCo = k.slice(0, srIdx);
+      const rest = k.slice(srIdx + 4);
+      const parts = rest.split(':');
+      if (parts.length < 3) continue;
+      let arr = byCoMonth.get(ymCo);
+      if (!arr) {
+        arr = [];
+        byCoMonth.set(ymCo, arr);
+      }
+      arr.push({
+        srNorm: normSr(parts[0]),
+        brandNorm: norm(parts[1]),
+        modelNorm: norm(parts.slice(2).join(':')),
+        forecastBuy: Number(val?.forecastBuy || 0),
+        forecastSell: Number(val?.forecastSell || 0)
+      });
+    }
+    return byCoMonth;
+  }
+
+  function getShowroomForecastSum(state, year, month, companyId, srName, targetIndex) {
+    const prefix = `${year}-${month}:${companyId}`;
     const srNorm = normSr(srName);
     let hasEntries = false;
     let forecastBuy = 0;
     let forecastSell = 0;
+    if (targetIndex) {
+      const list = targetIndex.get(prefix) || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (item.srNorm !== srNorm) continue;
+        hasEntries = true;
+        forecastBuy += item.forecastBuy;
+        forecastSell += item.forecastSell;
+      }
+      return { hasEntries, forecastBuy, forecastSell };
+    }
+    const fullPrefix = `${prefix}:SR:`;
     Object.entries(state.targets || {}).forEach(([k, val]) => {
-      if (!k.startsWith(prefix)) return;
-      const rest = k.slice(prefix.length);
+      if (!k.startsWith(fullPrefix)) return;
+      const rest = k.slice(fullPrefix.length);
       const parts = rest.split(':');
       if (parts.length < 3) return; // Must be showroom:brand:model
       if (normSr(parts[0]) !== srNorm) return;
@@ -399,26 +450,39 @@
     return { hasEntries, forecastBuy, forecastSell };
   }
 
-  function getCompanyModelForecast(state, year, month, companyId, brand, model) {
-    const prefix = `${year}-${month}:${companyId}:SR:`;
+  function getCompanyModelForecast(state, year, month, companyId, brand, model, targetIndex) {
+    const prefix = `${year}-${month}:${companyId}`;
     const bNorm = norm(brand);
     const mNorm = norm(model);
     let hasEntries = false;
     let forecastBuy = 0;
     let forecastSell = 0;
-    Object.entries(state.targets || {}).forEach(([k, val]) => {
-      if (!k.startsWith(prefix)) return;
-      const rest = k.slice(prefix.length);
-      const parts = rest.split(':');
-      if (parts.length < 3) return;
-      const pBrand = parts[1];
-      const pModel = parts.slice(2).join(':');
-      if (norm(pBrand) === bNorm && norm(pModel) === mNorm) {
-        hasEntries = true;
-        forecastBuy += Number(val?.forecastBuy || 0);
-        forecastSell += Number(val?.forecastSell || 0);
+    if (targetIndex) {
+      const list = targetIndex.get(prefix) || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (item.brandNorm === bNorm && item.modelNorm === mNorm) {
+          hasEntries = true;
+          forecastBuy += item.forecastBuy;
+          forecastSell += item.forecastSell;
+        }
       }
-    });
+    } else {
+      const fullPrefix = `${prefix}:SR:`;
+      Object.entries(state.targets || {}).forEach(([k, val]) => {
+        if (!k.startsWith(fullPrefix)) return;
+        const rest = k.slice(fullPrefix.length);
+        const parts = rest.split(':');
+        if (parts.length < 3) return;
+        const pBrand = parts[1];
+        const pModel = parts.slice(2).join(':');
+        if (norm(pBrand) === bNorm && norm(pModel) === mNorm) {
+          hasEntries = true;
+          forecastBuy += Number(val?.forecastBuy || 0);
+          forecastSell += Number(val?.forecastSell || 0);
+        }
+      });
+    }
     if (hasEntries) return { forecastBuy, forecastSell };
     const direct = (state.targets && state.targets[`${year}-${month}:${companyId}:${brand}:${model}`]) || {};
     return {
@@ -427,7 +491,7 @@
     };
   }
 
-  function computeSingleReportRow(leadsSubset, state, year, month, refDay, scopeKey, label, rowType, sideFilter) {
+  function computeSingleReportRow(leadsSubset, state, year, month, refDay, scopeKey, label, rowType, sideFilter, opts) {
     const prevM = month === 1 ? 12 : month - 1;
     const prevY = month === 1 ? year - 1 : year;
 
@@ -438,13 +502,8 @@
     let internalMonth = 0, internalYear = 0;
 
     // Index invoiced VINs with their invoice YM (chỉ tính xe đã XHĐ hợp lệ, loại trừ FAIL)
-    const invoicedVinMap = new Map();
-    state.leads.forEach((l) => {
-      if (!isSellInvoiced(l)) return;
-      const invYm = parseYMD(l.buyUsed?.invoiceDate);
-      const vin = norm(l.buyUsed?.vin);
-      if (vin && invYm) invoicedVinMap.set(vin, invYm);
-    });
+    const invoicedVinMap = (opts && opts.invoicedVinMap) || buildInvoicedVinMap(state.leads);
+    const targetIndex = opts && opts.targetIndex;
 
     const matchesSide = (sideObj) => {
       if (!sideFilter) return true;
@@ -588,14 +647,14 @@
     let forecastSell = Number(t.forecastSell || 0);
     if (scopeKey && scopeKey.includes(':SR:')) {
       const [coIdPart, srPart] = scopeKey.split(':SR:');
-      const srSum = getShowroomForecastSum(state, year, month, coIdPart, srPart);
+      const srSum = getShowroomForecastSum(state, year, month, coIdPart, srPart, targetIndex);
       if (srSum.hasEntries) {
         forecastBuy = srSum.forecastBuy;
         forecastSell = srSum.forecastSell;
       }
     } else if (rowType === 'model' && scopeKey && !scopeKey.startsWith('GROUP:') && sideFilter && sideFilter.brand && sideFilter.model) {
       const coIdPart = scopeKey.split(':')[0];
-      const mSum = getCompanyModelForecast(state, year, month, coIdPart, sideFilter.brand, sideFilter.model);
+      const mSum = getCompanyModelForecast(state, year, month, coIdPart, sideFilter.brand, sideFilter.model, targetIndex);
       forecastBuy = mSum.forecastBuy;
       forecastSell = mSum.forecastSell;
     }
@@ -647,14 +706,15 @@
     return matchSide(lead.sellUsed) || matchSide(lead.buyUsed);
   }
 
-  function buildBrandWithModels25(leadsSubset, state, year, month, refDay, scopePrefix, brand) {
+  function buildBrandWithModels25(leadsSubset, state, year, month, refDay, scopePrefix, brand, opts) {
     const models = REPORT_MODELS_BY_BRAND[brand] || [brand];
+    const skipModels = Boolean(opts && opts.skipModels);
     const modelRows = models.map((m) => {
-      const mLeads = leadsSubset.filter((l) => matchBrandModel(l, brand, m));
-      return computeSingleReportRow(mLeads, state, year, month, refDay, `${scopePrefix}:${brand}:${m}`, m, 'model', { brand, model: m });
+      const mLeads = skipModels ? [] : leadsSubset.filter((l) => matchBrandModel(l, brand, m));
+      return computeSingleReportRow(mLeads, state, year, month, refDay, `${scopePrefix}:${brand}:${m}`, m, 'model', { brand, model: m }, opts);
     });
     const brandLeads = leadsSubset.filter((l) => norm(l.sellUsed?.brand) === brand || norm(l.buyUsed?.brand) === brand);
-    const brandDirect = computeSingleReportRow(brandLeads, state, year, month, refDay, `${scopePrefix}:${brand}`, brand, 'brand', { brand });
+    const brandDirect = computeSingleReportRow(brandLeads, state, year, month, refDay, `${scopePrefix}:${brand}`, brand, 'brand', { brand }, opts);
     // Sum targets/forecasts entered at model level up to brand if brand-level target is 0
     const sumModelTargets = sumReportRows(modelRows, brand, 'brand');
     ['tBuyKhqt', 'tBuyGdtd', 'tBuyKhd', 'tSellKhqt', 'tSellGdtd', 'tSellKhd', 'tSellXhd'].forEach((k) => {
@@ -664,28 +724,40 @@
       if (sumModelTargets[k] > 0 || !brandDirect[k]) brandDirect[k] = sumModelTargets[k];
     });
     brandDirect.brand = brand;
-    brandDirect.modelRows = modelRows;
+    brandDirect.modelRows = skipModels ? [] : modelRows;
     return brandDirect;
   }
 
-  function computeCompanyReport(state, companyId, year, month, refDay) {
+  function computeCompanyReport(state, companyId, year, month, refDay, opts) {
     const brands = state.masterData.brands || ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
-    const coLeads = state.leads.filter((l) => l.companyId === companyId);
+    const invoicedVinMap = (opts && opts.invoicedVinMap) || buildInvoicedVinMap(state.leads);
+    const targetIndex = (opts && opts.targetIndex) || buildTargetForecastIndex(state.targets);
+    const rowOpts = {
+      invoicedVinMap,
+      targetIndex,
+      skipModels: Boolean(opts && opts.skipModels)
+    };
+    const coLeads = (opts && opts.leadsByCompany && opts.leadsByCompany.get(companyId))
+      || state.leads.filter((l) => l.companyId === companyId);
     const co = (state.companies || []).find((c) => c.id === companyId);
 
-    const brandRows = brands.map((b) => buildBrandWithModels25(coLeads, state, year, month, refDay, companyId, b));
+    const brandRows = brands.map((b) => buildBrandWithModels25(coLeads, state, year, month, refDay, companyId, b, rowOpts));
     const totalRow = sumReportRows(brandRows, 'TỔNG', 'grand-total');
+
+    if (opts && opts.skipShowrooms) {
+      return { brandRows, totalRow, showroomRows: [], totalShowrooms: totalRow };
+    }
 
     const showrooms = (co && Array.isArray(co.showrooms) && co.showrooms.length) ? co.showrooms : [];
     const srNormSet = new Set(showrooms.map(normSr));
     const showroomRows = showrooms.map((sr) => {
       const targetNorm = normSr(sr);
       const srLeads = coLeads.filter((l) => normSr(l.showroom) === targetNorm);
-      return computeSingleReportRow(srLeads, state, year, month, refDay, `${companyId}:SR:${sr}`, sr, 'company');
+      return computeSingleReportRow(srLeads, state, year, month, refDay, `${companyId}:SR:${sr}`, sr, 'company', null, rowOpts);
     });
     const unmatchedLeads = coLeads.filter((l) => !srNormSet.has(normSr(l.showroom)));
     if (unmatchedLeads.length > 0) {
-      const otherRow = computeSingleReportRow(unmatchedLeads, state, year, month, refDay, `${companyId}:SR:OTHER`, 'Showroom khác / Chưa phân SR', 'company');
+      const otherRow = computeSingleReportRow(unmatchedLeads, state, year, month, refDay, `${companyId}:SR:OTHER`, 'Showroom khác / Chưa phân SR', 'company', null, rowOpts);
       const hasAny = ['prevBuyKhd', 'prevSellXhd', 'carryGdtd', 'carryHdTon', 'carryCungUng', 'curBuyKhqt', 'curBuyGdtd', 'curBuyKhd', 'curSellKhqt', 'curSellGdtd', 'curSellKhd', 'curSellXhd', 'tonKho', 'internalMonth', 'internalYear'].some((k) => Number(otherRow[k] || 0) > 0);
       if (hasAny) showroomRows.push(otherRow);
     }
@@ -694,11 +766,31 @@
     return { brandRows, totalRow, showroomRows, totalShowrooms };
   }
 
-  function computeGroupReport(state, year, month, refDay, regionFilter) {
+  function computeGroupReport(state, year, month, refDay, regionFilter, opts) {
     const brands = state.masterData.brands || ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
     const targetOnlyFields = ['tBuyKhqt', 'tBuyGdtd', 'tBuyKhd', 'tSellKhqt', 'tSellGdtd', 'tSellKhd', 'tSellXhd'];
     const forecastFields = ['forecastBuy', 'forecastSell'];
     const mIdx = Math.max(0, Math.min(11, Number(month) - 1));
+    const invoicedVinMap = (opts && opts.invoicedVinMap) || buildInvoicedVinMap(state.leads);
+    const targetIndex = (opts && opts.targetIndex) || buildTargetForecastIndex(state.targets);
+    let leadsByCompany = opts && opts.leadsByCompany;
+    if (!leadsByCompany) {
+      leadsByCompany = new Map();
+      (state.leads || []).forEach((l) => {
+        let arr = leadsByCompany.get(l.companyId);
+        if (!arr) {
+          arr = [];
+          leadsByCompany.set(l.companyId, arr);
+        }
+        arr.push(l);
+      });
+    }
+    const rowOpts = {
+      invoicedVinMap,
+      targetIndex,
+      leadsByCompany,
+      skipModels: Boolean(opts && opts.skipModels)
+    };
     const scopedCompanies = regionFilter
       ? state.companies.filter((c) => c.region === regionFilter)
       : state.companies;
@@ -714,7 +806,7 @@
     };
 
     const brandRows = brands.map((b) => {
-      const row = buildBrandWithModels25(scopedLeads, state, year, month, refDay, scopePrefix, b);
+      const row = buildBrandWithModels25(scopedLeads, state, year, month, refDay, scopePrefix, b, rowOpts);
       const hasGroupBrandPlan = !regionFilter && hasAnnualPlanData(`${year}:GROUP:${b}`);
 
       // Aggregate each model row across scoped companies ONLY when GROUP plan is absent (giữ nguyên Kế hoạch năm đồng bộ từ annualPlans)
@@ -751,7 +843,7 @@
             if (!directM[k]) {
               let sumF = 0;
               scopedCompanies.forEach((c) => {
-                const cm = getCompanyModelForecast(state, year, month, c.id, b, mr.label);
+                const cm = getCompanyModelForecast(state, year, month, c.id, b, mr.label, targetIndex);
                 sumF += Number(cm[k] || 0);
               });
               mr[k] = sumF;
@@ -806,7 +898,7 @@
             const models = REPORT_MODELS_BY_BRAND[b] || [b];
             let sumCoModels = 0;
             models.forEach((m) => {
-              const cm = getCompanyModelForecast(state, year, month, c.id, b, m);
+              const cm = getCompanyModelForecast(state, year, month, c.id, b, m, targetIndex);
               sumCoModels += Number(cm[k] || 0);
             });
             if (sumCoModels > 0) {
@@ -826,7 +918,13 @@
 
     // Bottom section: North (10) & South (11)
     function buildCompanyRow(co) {
-      const coReport = computeCompanyReport(state, co.id, year, month, refDay);
+      const coReport = computeCompanyReport(state, co.id, year, month, refDay, {
+        invoicedVinMap,
+        targetIndex,
+        leadsByCompany,
+        skipShowrooms: true,
+        skipModels: Boolean(opts && opts.skipModels)
+      });
       const tRow = { ...coReport.totalRow, label: co.name, companyId: co.id, scopeKey: `${co.id}:ALL`, rowType: 'company' };
       const directT = (state.targets && state.targets[`${year}-${month}:${co.id}:ALL`]) || {};
 
@@ -1224,16 +1322,28 @@
   }
 
   function computeDashboardAllMonths(state, year, isAdmin, companyId, regionFilter) {
+    const invoicedVinMap = buildInvoicedVinMap(state.leads);
+    const targetIndex = buildTargetForecastIndex(state.targets);
+    const leadsByCompany = new Map();
+    (state.leads || []).forEach((l) => {
+      let arr = leadsByCompany.get(l.companyId);
+      if (!arr) {
+        arr = [];
+        leadsByCompany.set(l.companyId, arr);
+      }
+      arr.push(l);
+    });
+    const opts = { invoicedVinMap, targetIndex, leadsByCompany, skipModels: true };
+
     const monthly = [];
     for (let m = 1; m <= 12; m++) {
       monthly.push(isAdmin
-        ? computeGroupReport(state, year, m, 31, regionFilter)
-        : computeCompanyReport(state, companyId, year, m, 31));
+        ? computeGroupReport(state, year, m, 31, regionFilter, opts)
+        : computeCompanyReport(state, companyId, year, m, 31, opts));
     }
 
     const sumFieldList = (rows, label, rowType) => {
       const out = sumReportRows(rows, label, rowType);
-      // For full-year view, prevBuyKhd/prevSellXhd = total of previous year (sum of 12 prev months shifted? Better: sum cur of year-1)
       return out;
     };
 
@@ -1254,15 +1364,86 @@
       return out;
     };
 
-    // Compute previous year totals for comparison
-    const prevMonthly = [];
-    for (let m = 1; m <= 12; m++) {
-      prevMonthly.push(isAdmin
-        ? computeGroupReport(state, year - 1, m, 31, regionFilter)
-        : computeCompanyReport(state, companyId, year - 1, m, 31));
+    // Compute previous year totals in a single pass over scoped leads (only curBuyKhd & curSellXhd are needed)
+    const prevY = year - 1;
+    const brands = state.masterData.brands || ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
+    const brandSet = new Set(brands.map((b) => norm(b)));
+    const prevBrandBuy = new Map();
+    const prevBrandSell = new Map();
+    const prevCoBuy = new Map();
+    const prevCoSell = new Map();
+    const prevSrBuy = new Map();
+    const prevSrSell = new Map();
+    let prevSrOtherBuy = 0;
+    let prevSrOtherSell = 0;
+
+    let scopedLeads = [];
+    let srNormSet = null;
+    if (isAdmin) {
+      if (regionFilter) {
+        const regCoIds = new Set((state.companies || []).filter((c) => c.region === regionFilter).map((c) => c.id));
+        scopedLeads = (state.leads || []).filter((l) => regCoIds.has(l.companyId));
+      } else {
+        scopedLeads = state.leads || [];
+      }
+    } else {
+      scopedLeads = leadsByCompany.get(companyId) || [];
+      const co = (state.companies || []).find((c) => c.id === companyId);
+      const showrooms = (co && Array.isArray(co.showrooms) && co.showrooms.length) ? co.showrooms : [];
+      srNormSet = new Set(showrooms.map(normSr));
     }
-    const prevBrandByIdx = (bIdx) => sumReportRows(prevMonthly.map((p) => p.brandRows[bIdx]), '', 'brand');
-    const prevTotal = sumReportRows(prevMonthly.map((p) => isAdmin ? p.totalBrands : p.totalRow), '', 'total');
+
+    for (let i = 0; i < scopedLeads.length; i++) {
+      const l = scopedLeads[i];
+      const formNorm = norm(l.transactionForm);
+      if (hasSellUsed(l) && !formNorm.includes('NỘI BỘ') && isBuyBooked(l)) {
+        const buyYm = parseYMD(l.sellUsed?.buyDate);
+        if (buyYm && buyYm.y === prevY && buyYm.m >= 1 && buyYm.m <= 12 && buyYm.d >= 1 && buyYm.d <= 31) {
+          const bNorm = norm(l.sellUsed?.brand);
+          if (brandSet.has(bNorm)) {
+            prevBrandBuy.set(bNorm, (prevBrandBuy.get(bNorm) || 0) + 1);
+            prevCoBuy.set(l.companyId, (prevCoBuy.get(l.companyId) || 0) + 1);
+          }
+          if (!isAdmin) {
+            const srN = normSr(l.showroom);
+            if (srNormSet.has(srN)) prevSrBuy.set(srN, (prevSrBuy.get(srN) || 0) + 1);
+            else prevSrOtherBuy++;
+          }
+        }
+      }
+      if (hasBuyUsed(l)) {
+        const srcNorm = norm(l.buyUsed?.sourceType);
+        const isInternalRow = srcNorm.includes('NỘI BỘ') || (!srcNorm && formNorm.includes('NỘI BỘ'));
+        if (!isInternalRow && isSellInvoiced(l)) {
+          const invYm = parseYMD(l.buyUsed?.invoiceDate);
+          if (invYm && invYm.y === prevY && invYm.m >= 1 && invYm.m <= 12 && invYm.d >= 1 && invYm.d <= 31) {
+            const bNorm = norm(l.buyUsed?.brand);
+            if (brandSet.has(bNorm)) {
+              prevBrandSell.set(bNorm, (prevBrandSell.get(bNorm) || 0) + 1);
+              prevCoSell.set(l.companyId, (prevCoSell.get(l.companyId) || 0) + 1);
+            }
+            if (!isAdmin) {
+              const srN = normSr(l.showroom);
+              if (srNormSet.has(srN)) prevSrSell.set(srN, (prevSrSell.get(srN) || 0) + 1);
+              else prevSrOtherSell++;
+            }
+          }
+        }
+      }
+    }
+
+    let prevTotalBuy = 0;
+    let prevTotalSell = 0;
+    brands.forEach((b) => {
+      const bn = norm(b);
+      prevTotalBuy += prevBrandBuy.get(bn) || 0;
+      prevTotalSell += prevBrandSell.get(bn) || 0;
+    });
+    const prevTotal = { curBuyKhd: prevTotalBuy, curSellXhd: prevTotalSell };
+    const prevBrandByIdx = (bIdx) => {
+      const bn = norm(brands[bIdx]);
+      return { curBuyKhd: prevBrandBuy.get(bn) || 0, curSellXhd: prevBrandSell.get(bn) || 0 };
+    };
 
     const brandRows = monthly[0].brandRows.map((_, bIdx) =>
       mergeRowAcrossYear((m) => m.brandRows[bIdx], prevBrandByIdx(bIdx))
@@ -1289,19 +1470,23 @@
       if (pTotS > 0) totalRow.tSellXhd = pTotS;
       const baseSrList = monthly[0].showroomRows || [];
       const showroomRows = baseSrList.map((srTpl, idx) => {
-        const prevSr = sumReportRows(prevMonthly.map((p) => (p.showroomRows || [])[idx] || {}), '', 'company');
+        const isOther = srTpl.scopeKey && srTpl.scopeKey.endsWith(':SR:OTHER');
+        const srN = normSr(srTpl.label);
+        const prevSr = isOther
+          ? { curBuyKhd: prevSrOtherBuy, curSellXhd: prevSrOtherSell }
+          : { curBuyKhd: prevSrBuy.get(srN) || 0, curSellXhd: prevSrSell.get(srN) || 0 };
         return mergeRowAcrossYear((m) => (m.showroomRows || [])[idx] || srTpl, prevSr);
       });
       const totalShowrooms = sumFieldList(showroomRows, monthly[0].totalShowrooms?.label || 'TỔNG SHOWROOM', 'grand-total');
       return { brandRows, totalRow, showroomRows, totalShowrooms };
     }
 
-    const northRows = monthly[0].northRows.map((_, idx) => {
-      const prevCo = sumReportRows(prevMonthly.map((p) => p.northRows[idx]), '', 'company');
+    const northRows = monthly[0].northRows.map((coTpl, idx) => {
+      const prevCo = { curBuyKhd: prevCoBuy.get(coTpl.companyId) || 0, curSellXhd: prevCoSell.get(coTpl.companyId) || 0 };
       return mergeRowAcrossYear((m) => m.northRows[idx], prevCo);
     });
-    const southRows = monthly[0].southRows.map((_, idx) => {
-      const prevCo = sumReportRows(prevMonthly.map((p) => p.southRows[idx]), '', 'company');
+    const southRows = monthly[0].southRows.map((coTpl, idx) => {
+      const prevCo = { curBuyKhd: prevCoBuy.get(coTpl.companyId) || 0, curSellXhd: prevCoSell.get(coTpl.companyId) || 0 };
       return mergeRowAcrossYear((m) => m.southRows[idx], prevCo);
     });
     const totalNorth = sumFieldList(northRows, 'TỔNG PHÍA BẮC', 'region-total');
