@@ -5251,21 +5251,21 @@
           ? window.Analytics.computeGroupReport(state, year, month, day, regionFilter)
           : window.Analytics.computeCompanyReport(state, co.id, year, month, day);
         const tot = (isGlobalAdmin || isRegionAdmin) ? rpt.totalBrands : rpt.totalRow;
-        lines.push(`TỔNG HỢP THÁNG ${month}/${year}: Mua KHĐ=${tot.curBuyKhd}/${tot.tBuyKhd} CT (KHQT=${tot.curBuyKhqt}, GDTD=${tot.curBuyGdtd}); Bán XHĐ=${tot.curSellXhd}/${tot.tSellXhd} CT (KHĐ=${tot.curSellKhd}, GDTD=${tot.curSellGdtd}, KHQT=${tot.curSellKhqt}); Tháng trước Mua=${tot.prevBuyKhd}/Bán=${tot.prevSellXhd}; Xe QSD Nội bộ T${month}=${tot.internalMonth}/Năm=${tot.internalYear}; Tồn kho mua ngoài từ 2026=${tot.tonKho}`);
+        lines.push(`TỔNG HỢP THÁNG ${month}/${year}: Mua KHĐ=${tot.curBuyKhd}/${tot.tBuyKhd} chỉ tiêu (KHQT=${tot.curBuyKhqt}, GDTD=${tot.curBuyGdtd}); Bán XHĐ=${tot.curSellXhd}/${tot.tSellXhd} chỉ tiêu (KHĐ=${tot.curSellKhd}, GDTD=${tot.curSellGdtd}, KHQT=${tot.curSellKhqt}); Tháng trước Mua=${tot.prevBuyKhd}/Bán=${tot.prevSellXhd}; Xe QSD Nội bộ T${month}=${tot.internalMonth}/Năm=${tot.internalYear}; Tồn kho mua ngoài từ 2026=${tot.tonKho}`);
         lines.push('THEO THƯƠNG HIỆU:');
         (rpt.brandRows || []).forEach((b) => {
-          lines.push(`- ${b.label}: Mua KHĐ=${b.curBuyKhd}/${b.tBuyKhd} CT, Bán XHĐ=${b.curSellXhd}/${b.tSellXhd} CT, Tồn mua ngoài=${b.tonKho}, NB Năm=${b.internalYear}`);
+          lines.push(`- ${b.label}: Mua KHĐ=${b.curBuyKhd}/${b.tBuyKhd} chỉ tiêu, Bán XHĐ=${b.curSellXhd}/${b.tSellXhd} chỉ tiêu, Tồn mua ngoài=${b.tonKho}, NB Năm=${b.internalYear}`);
         });
 
         if (isGlobalAdmin || isRegionAdmin) {
           lines.push('THEO CÔNG TY:');
           [...(rpt.northRows || []), ...(rpt.southRows || [])].forEach((c) => {
-            lines.push(`- ${c.label}: Mua=${c.curBuyKhd}/${c.tBuyKhd} CT, Bán XHĐ=${c.curSellXhd}/${c.tSellXhd} CT, Dự kiến M/B=${c.forecastBuy}/${c.forecastSell}, Tồn=${c.tonKho}, NB Năm=${c.internalYear}`);
+            lines.push(`- ${c.label}: Mua=${c.curBuyKhd}/${c.tBuyKhd} chỉ tiêu, Bán XHĐ=${c.curSellXhd}/${c.tSellXhd} chỉ tiêu, Dự kiến M/B=${c.forecastBuy}/${c.forecastSell}, Tồn=${c.tonKho}, NB Năm=${c.internalYear}`);
           });
         } else if (rpt.showroomRows && rpt.showroomRows.length) {
           lines.push('THEO SHOWROOM:');
           rpt.showroomRows.forEach((s) => {
-            lines.push(`- ${s.label}: Mua=${s.curBuyKhd}/${s.tBuyKhd} CT, Bán XHĐ=${s.curSellXhd}/${s.tSellXhd} CT, Tồn=${s.tonKho}, NB Năm=${s.internalYear}`);
+            lines.push(`- ${s.label}: Mua=${s.curBuyKhd}/${s.tBuyKhd} chỉ tiêu, Bán XHĐ=${s.curSellXhd}/${s.tSellXhd} chỉ tiêu, Tồn=${s.tonKho}, NB Năm=${s.internalYear}`);
           });
         }
 
@@ -5316,7 +5316,8 @@
           });
         }
 
-        const qNormMonth = normalizeSearchText(question);
+        const combinedQ = [...chatHistory.filter((h) => h.role === 'user').slice(-2).map((h) => h.text), question].join(' ');
+        const qNormMonth = normalizeSearchText(combinedQ);
         const mMatches = [...qNormMonth.matchAll(/\b(?:thang|t)\s*(1[0-2]|[1-9])\b/g)].map((x) => Number(x[1]));
         const extraMonths = [...new Set(mMatches)].filter((m) => m !== month);
         extraMonths.slice(0, 2).forEach((m) => {
@@ -5324,17 +5325,63 @@
             ? window.Analytics.computeGroupReport(state, year, m, 31, regionFilter)
             : window.Analytics.computeCompanyReport(state, co.id, year, m, 31);
           const totM = (isGlobalAdmin || isRegionAdmin) ? rptM.totalBrands : rptM.totalRow;
-          lines.push(`SỐ LIỆU RIÊNG THÁNG ${m}/${year}: Mua KHĐ=${totM.curBuyKhd}/${totM.tBuyKhd} CT, Bán XHĐ=${totM.curSellXhd}/${totM.tSellXhd} CT, Xe NB T${m}=${totM.internalMonth}`);
+          lines.push(`SỐ LIỆU RIÊNG THÁNG ${m}/${year}: Mua KHĐ=${totM.curBuyKhd}/${totM.tBuyKhd} chỉ tiêu, Bán XHĐ=${totM.curSellXhd}/${totM.tSellXhd} chỉ tiêu, Xe NB T${m}=${totM.internalMonth}`);
           if (isGlobalAdmin || isRegionAdmin) {
             const coM = [...(rptM.northRows || []), ...(rptM.southRows || [])]
-              .map((c) => `${c.label}: M=${c.curBuyKhd}/${c.tBuyKhd}, B=${c.curSellXhd}/${c.tSellXhd}`)
+              .map((c) => `${c.label}: M=${c.curBuyKhd}/${c.tBuyKhd} chỉ tiêu, B=${c.curSellXhd}/${c.tSellXhd} chỉ tiêu`)
               .join(' | ');
             lines.push(`- Theo Công ty T${m}: ${coM}`);
           } else if (rptM.showroomRows && rptM.showroomRows.length) {
-            const srM = rptM.showroomRows.map((s) => `${s.label}: M=${s.curBuyKhd}/${s.tBuyKhd}, B=${s.curSellXhd}/${s.tSellXhd}`).join(' | ');
+            const srM = rptM.showroomRows.map((s) => `${s.label}: M=${s.curBuyKhd}/${s.tBuyKhd} chỉ tiêu, B=${s.curSellXhd}/${s.tSellXhd} chỉ tiêu`).join(' | ');
             lines.push(`- Theo Showroom T${m}: ${srM}`);
           }
         });
+
+        // Chi tiết danh sách xe đã bán (XHĐ) trong tháng đang chọn & các tháng được hỏi (gồm cả xe mua ngoài và xe nội bộ)
+        const targetMonths = [month, ...extraMonths.slice(0, 2)];
+        const parseInvYm = (b) => {
+          const m1 = String(b?.invoiceDate || '').match(/^(\d{4})-(\d{1,2})/);
+          if (m1) return { y: Number(m1[1]), m: Number(m1[2]) };
+          const m2 = String(b?.invoiceMonth || '').match(/^(\d{4})-(\d{1,2})/);
+          if (m2) return { y: Number(m2[1]), m: Number(m2[2]) };
+          return null;
+        };
+        const soldPeriodCars = [];
+        const soldInternalYearCars = [];
+        scopedLeads.forEach((l) => {
+          const b = l.buyUsed || {};
+          if (String(b.statusLast || '').trim().toUpperCase() === 'FAIL') return;
+          const ym = parseInvYm(b);
+          if (!ym || ym.y !== year) return;
+          const src = String(b.sourceType || '').toUpperCase();
+          const form = String(l.transactionForm || '').toUpperCase();
+          const isInternal = src.includes('NỘI BỘ') || (!src && form.includes('NỘI BỘ'));
+          const rowInfo = {
+            month: ym.m,
+            date: b.invoiceDate || b.invoiceMonth || '',
+            company: l.companyName || '',
+            showroom: l.showroom || '',
+            car: `${b.brand || ''} ${b.model || ''} ${b.version || ''} ${b.year || ''}`.replace(/\s+/g, ' ').trim(),
+            vin: b.vin || b.plate || '—',
+            kind: isInternal ? 'QSD Nội bộ' : 'Mua ngoài',
+            customer: l.customerName || '—',
+            price: Number(b.invoicePrice || 0)
+          };
+          if (targetMonths.includes(ym.m)) soldPeriodCars.push(rowInfo);
+          if (isInternal) soldInternalYearCars.push(rowInfo);
+        });
+        if (soldPeriodCars.length) {
+          lines.push(`CHI TIẾT XE ĐÃ BÁN RA (XHĐ) TRONG ${targetMonths.map((m) => `T${m}`).join(', ')}/${year} (${soldPeriodCars.length} xe):`);
+          soldPeriodCars.slice(0, 120).forEach((x) => {
+            lines.push(`  - [T${x.month} · ${x.date}] ${x.company}/${x.showroom} | ${x.car} | VIN/BS: ${x.vin} | Loại: ${x.kind} | KH: ${x.customer} | Giá XHĐ: ${x.price} tr`);
+          });
+        }
+        if (soldInternalYearCars.length) {
+          lines.push(`DANH SÁCH XE QSD NỘI BỘ ĐÃ BÁN RA (XHĐ) NĂM ${year} (${soldInternalYearCars.length} xe):`);
+          soldInternalYearCars.slice(0, 150).forEach((x) => {
+            lines.push(`  - [${x.date}] ${x.company}/${x.showroom} | ${x.car} | VIN/BS: ${x.vin} | KH: ${x.customer} | Giá XHĐ: ${x.price} tr`);
+          });
+        }
       }
 
       const extInv = window.Analytics.computeInventoryCars(state.leads, scopedLeads, refIso);
@@ -5365,7 +5412,8 @@
       lines.push(`CHĂM SÓC KH QUÁ 10 NGÀY: KH Mua xe=${overdue.buyOverdue.length} (${countByCo(overdue.buyOverdue) || '0'}); KH Bán xe=${overdue.sellOverdue.length} (${countByCo(overdue.sellOverdue) || '0'})`);
       lines.push(`CHĂM SÓC KH QUÁ 30 NGÀY: KH Mua xe=${buyOver30.length} (${countByCo(buyOver30) || '0'}); KH Bán xe=${sellOver30.length} (${countByCo(sellOver30) || '0'})`);
 
-      const qNorm = normalizeSearchText(question);
+      const qCombined = [...chatHistory.filter((h) => h.role === 'user').slice(-2).map((h) => h.text), question].join(' ');
+      const qNorm = normalizeSearchText(qCombined);
       const tokens = qNorm.split(' ').filter((t) => t.length >= 2 && !['bao', 'nhieu', 'cua', 'cho', 'toi', 'biet', 'nay', 'thang', 'nam', 'nhung', 'nao', 'trong', 'theo', 'khong', 'co', 'la', 'gi'].includes(t));
       if (tokens.length) {
         const matchedLeads = scopedLeads.filter((l) => {
