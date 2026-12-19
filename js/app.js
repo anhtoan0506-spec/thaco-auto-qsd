@@ -965,6 +965,8 @@
   function renderOverdueCareCardsHtml(leads) {
     lastOverdueCareData = window.Analytics.computeOverdueCareLeads(leads || []);
     const { buyOverdue, sellOverdue } = lastOverdueCareData;
+    const buyOverdue30 = buyOverdue.filter((x) => x.days > 30);
+    const sellOverdue30 = sellOverdue.filter((x) => x.days > 30);
     return `
       <section class="grid-2-equal" style="margin-bottom:14px">
         <div class="kpi-card clickable" data-open-overdue="buy" role="button" tabindex="0" style="border-left:4px solid #dc2626;cursor:pointer">
@@ -984,25 +986,45 @@
           <div class="kpi-value accent-amber">${fmtNum(sellOverdue.length)} <small>khách hàng</small></div>
           <div class="kpi-meta">Tính từ ngày tiếp xúc cuối (&gt; 10 ngày) · <strong>Bấm để xem danh sách</strong></div>
         </div>
+
+        <div class="kpi-card clickable" data-open-overdue="buy30" role="button" tabindex="0" style="border-left:4px solid #991b1b;cursor:pointer">
+          <div class="kpi-top">
+            <div class="kpi-label" style="color:#7f1d1d;font-weight:700">KH MUA XE (quá 30 ngày chưa chăm sóc)</div>
+            <span class="kpi-pill red">${buyOverdue30.length ? 'Ưu tiên cao' : 'Ổn định'}</span>
+          </div>
+          <div class="kpi-value" style="color:#991b1b">${fmtNum(buyOverdue30.length)} <small>khách hàng</small></div>
+          <div class="kpi-meta">Tính từ ngày tiếp xúc cuối (&gt; 30 ngày) · <strong>Bấm để xem danh sách</strong></div>
+        </div>
+
+        <div class="kpi-card clickable" data-open-overdue="sell30" role="button" tabindex="0" style="border-left:4px solid #b45309;cursor:pointer">
+          <div class="kpi-top">
+            <div class="kpi-label" style="color:#78350f;font-weight:700">KH BÁN XE (quá 30 ngày chưa chăm sóc)</div>
+            <span class="kpi-pill amber">${sellOverdue30.length ? 'Ưu tiên cao' : 'Ổn định'}</span>
+          </div>
+          <div class="kpi-value" style="color:#b45309">${fmtNum(sellOverdue30.length)} <small>khách hàng</small></div>
+          <div class="kpi-meta">Tính từ ngày tiếp xúc cuối (&gt; 30 ngày) · <strong>Bấm để xem danh sách</strong></div>
+        </div>
       </section>
     `;
   }
 
   function openOverdueCareModal(kind) {
-    const isBuy = kind === 'buy';
-    const items = isBuy ? lastOverdueCareData.buyOverdue : lastOverdueCareData.sellOverdue;
+    const isBuy = kind === 'buy' || kind === 'buy30';
+    const minDays = (kind === 'buy30' || kind === 'sell30') ? 30 : 10;
+    const baseItems = isBuy ? lastOverdueCareData.buyOverdue : lastOverdueCareData.sellOverdue;
+    const items = minDays === 30 ? baseItems.filter((x) => x.days > 30) : baseItems;
     const titleEl = document.getElementById('overdue-care-title');
     const subEl = document.getElementById('overdue-care-sub');
     const tbody = document.getElementById('overdue-care-tbody');
     if (!tbody) return;
 
     titleEl.textContent = isBuy
-      ? `KH MUA XE — Quá 10 ngày chưa chăm sóc (${items.length} KH)`
-      : `KH BÁN XE — Quá 10 ngày chưa chăm sóc (${items.length} KH)`;
-    subEl.textContent = `Tính đến ngày ${lastOverdueCareData.refIso || new Date().toISOString().slice(0, 10)} (Ngày hiện tại trừ Ngày tiếp xúc cuối > 10 ngày)`;
+      ? `KH MUA XE — Quá ${minDays} ngày chưa chăm sóc (${items.length} KH)`
+      : `KH BÁN XE — Quá ${minDays} ngày chưa chăm sóc (${items.length} KH)`;
+    subEl.textContent = `Tính đến ngày ${lastOverdueCareData.refIso || new Date().toISOString().slice(0, 10)} (Ngày hiện tại trừ Ngày tiếp xúc cuối > ${minDays} ngày)`;
 
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Không có khách hàng nào quá 10 ngày chưa chăm sóc.</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="10" class="empty-state">Không có khách hàng nào quá ${minDays} ngày chưa chăm sóc.</td></tr>`;
     } else {
       tbody.innerHTML = items.map((item, idx) => {
         const l = item.lead;
@@ -1213,16 +1235,7 @@
           </div>
           <div class="kpi-value accent-green">${fmtMoney(periodGp)} <small>/ ${fmtMoney(cumGp)} LK</small></div>
           <div class="kpi-prog-track"><div class="kpi-prog-fill" style="width:${marginCapped}%;background:#0f8a5f"></div></div>
-          <div class="kpi-meta">${isDashAll ? `Năm ${year}` : `Tháng ${month}`}: <strong>${fmtMoney(periodGp)}</strong> (${fmtNum(periodGpCount)} xe) · Lũy kế: <strong>${fmtMoney(cumGp)}</strong></div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-top">
-            <div class="kpi-label">${isDashAll ? `Thực hiện Năm ${year - 1} (Mua / Bán)` : `Thực hiện Tháng ${prevM} (Mua / Bán)`}</div>
-            <span class="kpi-pill slate">${isDashAll ? 'Năm trước' : 'Tháng trước'}</span>
-          </div>
-          <div class="kpi-value">${fmtNum(totalRow.prevBuyKhd)} <small>/ ${fmtNum(totalRow.prevSellXhd)} xe</small></div>
-          <div class="kpi-meta">Mua KHĐ: <strong>${totalRow.prevBuyKhd}</strong> · Bán XHĐ: <strong>${totalRow.prevSellXhd}</strong></div>
+          <div class="kpi-meta">${isDashAll ? `Năm ${year}` : `Tháng ${month}`}: <strong>${fmtMoney(periodGp)}</strong> (${fmtNum(periodGpCount)} xe) · TB: <strong>${fmtMoney(avgGpPerCar)}</strong>/xe</div>
         </div>
 
         <div class="kpi-card">
@@ -1239,8 +1252,7 @@
 
         <div class="kpi-card">
           <div class="kpi-top">
-            <div class="kpi-label">${isDashAll ? `Xe QSD Nội bộ (Năm ${year})` : `Xe QSD Nội bộ (T${month} / Năm)`}</div>
-            <span class="kpi-pill slate">Chỉ tiêu phụ</span>
+            <div class="kpi-label">${isDashAll ? `Bán ra xe QSD Nội bộ (Năm ${year})` : `Bán ra xe QSD Nội bộ (T${month} / Năm)`}</div>
           </div>
           <div class="kpi-value" style="color:var(--green-600)">${fmtNum(totalRow.internalMonth)} <small>/ ${fmtNum(totalRow.internalYear)} xe</small></div>
           <div class="kpi-meta">Lũy kế XHĐ xe nội bộ năm ${year}</div>
@@ -1253,13 +1265,6 @@
           </div>
           <div class="kpi-value ${avgStockDays > 45 ? 'accent-amber' : 'accent-blue'}">${fmtNum(avgStockDays)} <small>ngày TB</small></div>
           <div class="kpi-meta">Tồn &gt;30 ngày: <strong>${fmtNum(stockOver30)}</strong> · &gt;60 ngày: <strong style="color:${stockOver60 > 0 ? 'var(--red-600)' : 'inherit'}">${fmtNum(stockOver60)}</strong> · Vốn: <strong>${fmtMoney(invData.totalCapital)}</strong></div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-top">
-            <div class="kpi-label">Hiệu quả</div>
-          </div>
-          <div class="kpi-value accent-green">${fmtMoney(avgGpPerCar)} <small>/xe TB</small></div>
         </div>
       </section>
 
