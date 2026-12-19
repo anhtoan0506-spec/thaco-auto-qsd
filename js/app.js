@@ -852,6 +852,112 @@
     `;
   }
 
+  function renderMonthlyGrossProfitChart(gpRows, year) {
+    const months = Array.from({ length: 12 }, (_, idx) => ({
+      month: idx + 1,
+      label: `T${idx + 1}`,
+      gp: 0,
+      rev: 0,
+      count: 0,
+      marginPct: 0
+    }));
+    (gpRows || []).forEach((r) => {
+      const m = String(r.invoiceDate || '').match(/^(\d{4})-(\d{1,2})/);
+      if (!m) return;
+      const ry = Number(m[1]);
+      const rm = Number(m[2]);
+      if (ry !== year || rm < 1 || rm > 12) return;
+      if (r.revenue > 0 && r.hasCostData) {
+        months[rm - 1].gp += Number(r.grossProfit || 0);
+        months[rm - 1].rev += Number(r.revenue || 0);
+        months[rm - 1].count += 1;
+      }
+    });
+    months.forEach((m) => {
+      m.marginPct = m.rev > 0 ? (m.gp / m.rev) * 100 : 0;
+    });
+
+    const padL = 46;
+    const padR = 38;
+    const padT = 26;
+    const padB = 34;
+    const plotH = 190;
+    const slotW = 54;
+    const svgW = padL + padR + months.length * slotW;
+    const svgH = padT + plotH + padB;
+
+    const maxGp = Math.max(10, ...months.map((m) => Math.max(0, m.gp)));
+    const gpStep = maxGp <= 50 ? 10 : maxGp <= 150 ? 30 : maxGp <= 300 ? 50 : maxGp <= 600 ? 100 : Math.ceil(maxGp / 4 / 50) * 50;
+    const yGpMax = Math.max(gpStep, Math.ceil(maxGp / gpStep) * gpStep);
+    const yGp = (val) => padT + plotH - (Math.max(0, Math.min(yGpMax, val)) / yGpMax) * plotH;
+
+    const maxMargin = Math.max(2, ...months.map((m) => Math.max(0, m.marginPct)));
+    const yMarginMax = Math.max(2, Math.ceil(maxMargin * 1.25));
+    const yMargin = (val) => padT + plotH - (Math.max(0, Math.min(yMarginMax, val)) / yMarginMax) * plotH;
+
+    const gridParts = [];
+    for (let v = 0; v <= yGpMax; v += gpStep) {
+      const y = yGp(v).toFixed(1);
+      gridParts.push(
+        `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${v === 0 ? '0' : '3,3'}" />`,
+        `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10.5" fill="#64748b">${v}</text>`
+      );
+    }
+    [0, Math.round(yMarginMax / 2), yMarginMax].forEach((mv) => {
+      const y = yMargin(mv).toFixed(1);
+      gridParts.push(
+        `<text x="${svgW - padR + 6}" y="${Number(y) + 4}" text-anchor="start" font-size="10" fill="#2563eb">${mv}%</text>`
+      );
+    });
+
+    const barW = 24;
+    const barParts = [];
+    const linePts = [];
+    const dotParts = [];
+    const xLabels = [];
+
+    months.forEach((m, idx) => {
+      const cx = padL + idx * slotW + slotW / 2;
+      const yBar = yGp(m.gp);
+      const hBar = Math.max(0, padT + plotH - yBar);
+      const yLine = yMargin(m.marginPct);
+      const tip = `Tháng ${m.month}/${year}\nLN gộp: ${m.gp.toFixed(1)} tr (${m.count} xe)\nDoanh thu: ${m.rev.toFixed(1)} tr\nBiên LN: ${m.marginPct.toFixed(1)}%`;
+
+      barParts.push(`
+        <g>
+          <title>${esc(tip)}</title>
+          <rect x="${(cx - barW / 2).toFixed(1)}" y="${yBar.toFixed(1)}" width="${barW}" height="${hBar.toFixed(1)}" rx="3" fill="${m.gp >= 0 ? '#0f8a5f' : '#dc2626'}" fill-opacity="0.85" />
+          ${m.count > 0 ? `<text x="${cx.toFixed(1)}" y="${(yBar - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#065f46">${Math.round(m.gp)}</text>` : ''}
+        </g>
+      `);
+
+      linePts.push(`${cx.toFixed(1)},${yLine.toFixed(1)}`);
+      dotParts.push(`
+        <g>
+          <title>${esc(tip)}</title>
+          <circle cx="${cx.toFixed(1)}" cy="${yLine.toFixed(1)}" r="3.6" fill="#2563eb" stroke="#ffffff" stroke-width="1.5" />
+          ${m.rev > 0 ? `<text x="${cx.toFixed(1)}" y="${(yLine - 7).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">${m.marginPct.toFixed(1)}%</text>` : ''}
+        </g>
+      `);
+
+      xLabels.push(
+        `<text x="${cx.toFixed(1)}" y="${padT + plotH + 17}" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">${esc(m.label)}</text>`
+      );
+    });
+
+    return `
+      <div style="overflow-x:auto;padding-bottom:2px">
+        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;min-width:480px;height:auto;display:block" role="img" aria-label="Biểu đồ lợi nhuận gộp và biên lợi nhuận 12 tháng">
+          ${gridParts.join('')}
+          ${barParts.join('')}
+          <polyline fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${linePts.join(' ')}" />
+          ${dotParts.join('')}
+          ${xLabels.join('')}
+        </svg>
+      </div>
+    `;
+  }
+
   // ---------- EXECUTIVE DASHBOARD (ADMIN, REGION & COMPANY) ----------
   let lastOverdueCareData = { buyOverdue: [], sellOverdue: [], refIso: '' };
 
@@ -1150,11 +1256,9 @@
 
         <div class="kpi-card">
           <div class="kpi-top">
-            <div class="kpi-label">Hiệu quả Chốt &amp; Lãi/xe</div>
-            <span class="kpi-pill blue">${fmtNum(completePnLRows.length)} xe đủ giá vốn</span>
+            <div class="kpi-label">Hiệu quả</div>
           </div>
           <div class="kpi-value accent-green">${fmtMoney(avgGpPerCar)} <small>/xe TB</small></div>
-          <div class="kpi-meta">Chốt Mua: <strong>${buyConvPct}%</strong> · Chốt Bán: <strong>${sellConvPct}%</strong> (XHĐ/Phễu)</div>
         </div>
       </section>
 
@@ -1204,15 +1308,14 @@
 
         <div class="panel">
           <div class="panel-header">
-            <h2 class="panel-title">Bán ra XHĐ: ${prevLabelShort} vs ${curLabelShort} vs Chỉ tiêu</h2>
+            <h2 class="panel-title">Biểu đồ Lợi nhuận gộp &amp; Biên LN (%) theo 12 tháng (${year})</h2>
             <div class="legend-row" style="margin:0">
-              <span><i class="legend-dot" style="background:#94a3b8"></i>${prevLabelShort}</span>
-              <span><i class="legend-dot" style="background:#0f8a5f"></i>${curLabelShort}</span>
-              <span><i class="legend-dot" style="background:#f59e0b"></i>CT</span>
+              <span><i class="legend-dot" style="background:#0f8a5f;border-radius:2px"></i>LN gộp (Trđ)</span>
+              <span><i class="legend-dot" style="background:#2563eb"></i>Biên LN (%)</span>
             </div>
           </div>
           <div class="panel-body">
-            <div class="hbar-list">${brandBarsHtml}</div>
+            ${renderMonthlyGrossProfitChart(gpFull.rows, year)}
           </div>
         </div>
       </section>
