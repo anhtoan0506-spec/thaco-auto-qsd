@@ -39,7 +39,8 @@
       profitSearch: '',
       internalSearch: '',
       internalCompany: 'ALL',
-      internalWebStatus: 'ALL'
+      internalWebStatus: 'ALL',
+      inventoryViewTab: 'internal'
     }
   };
 
@@ -312,7 +313,7 @@
           ${SVG_ICONS.ledger}<span>Bảng kê mua bán</span>
         </button>
         <button class="nav-item ${ui.adminTab === 'internalInv' ? 'active' : ''}" data-admin-tab="internalInv">
-          ${SVG_ICONS.internalInv}<span>Kho xe QSD Nội bộ</span>
+          ${SVG_ICONS.internalInv}<span>Kho xe Qua sử dụng</span>
         </button>
         ${isGlobalAdmin ? `
           <div class="nav-group-label">Hệ thống</div>
@@ -371,8 +372,8 @@
           ? ['Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng', 'Chi tiết chứng từ Thu mua vào & Bán ra toàn hệ thống']
           : [`Bảng kê Mua Bán xe Du Lịch đã Qua Sử Dụng — ${coName}`, `Chi tiết chứng từ Thu mua vào & Bán ra của ${coName}`],
         internalInv: isGlobalAdmin
-          ? ['Kho xe QSD Nội bộ (Chưa có khách)', 'Import danh sách xe nội bộ từ Google Sheet / Excel · Cập nhật tình trạng đăng Website']
-          : [`Kho xe QSD Nội bộ — ${coName}`, 'Danh sách xe QSD nội bộ chưa có khách (tự động trừ kho khi bán XHĐ)'],
+          ? ['Kho xe Qua sử dụng (Nội bộ & Mua ngoài)', 'Quản lý tồn kho xe QSD Nội bộ, xe Mua ngoài và tình trạng đăng Website']
+          : [`Kho xe Qua sử dụng — ${coName}`, 'Danh sách xe QSD Nội bộ & xe QSD Mua ngoài tại đơn vị'],
         users: ['Quản lý & Phê duyệt Tài khoản (21 Công ty & Miền)', 'Phê duyệt yêu cầu đăng ký @thaco.com.vn · Phân quyền Tài khoản'],
         settings: ['Cấu hình 1 Google Sheet Tổng & 21 Công ty', 'Toàn bộ 21 công ty khi ấn Lưu đều đổ dữ liệu về 1 link Sheet Tổng duy nhất'],
         guide: isGlobalAdmin
@@ -439,7 +440,7 @@
             ${SVG_ICONS.profit}<span>Lợi nhuận gộp</span>
           </button>
           <button class="nav-item ${ui.companyTab === 'internalInv' ? 'active' : ''}" data-company-tab="internalInv">
-            ${SVG_ICONS.internalInv}<span>Kho xe QSD Nội bộ</span>
+            ${SVG_ICONS.internalInv}<span>Kho xe Qua sử dụng</span>
           </button>
         ` : ''}
         <div class="nav-group-label">Công cụ &amp; Hỗ trợ</div>
@@ -464,7 +465,7 @@
         report: `Báo cáo Thực hiện — ${co.name}`,
         targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`,
         profit: `Báo cáo Lợi nhuận gộp — ${co.name}`,
-        internalInv: `Kho xe QSD Nội bộ — ${co.name}`,
+        internalInv: `Kho xe Qua sử dụng — ${co.name}`,
         guide: `Hướng dẫn sử dụng — ${co.name}`
       };
       document.getElementById('page-title').textContent = cTitles[ui.companyTab];
@@ -1252,94 +1253,8 @@
               </div>
             </div>
           </section>
-
-          <div class="panel">
-            <div class="panel-header">
-              <h2 class="panel-title">${esc(unitTableTitle)}</h2>
-              ${grandAll ? `<span class="badge badge-blue">TH ${prevLabelShort}: ${grandAll.prevBuyKhd}/${grandAll.prevSellXhd} · ${curLabelShort}: ${grandAll.curBuyKhd}/${grandAll.curSellXhd}</span>` : ''}
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>${unitColLabel}</th>
-                    <th class="num">TH ${prevLabelShort} (M/B)</th>
-                    <th class="num">${curLabelShort} (M/B)</th>
-                    <th class="num">Tồn kho</th>
-                    <th class="num">NB Năm</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${isGroupOrRegion ? `
-                    ${northRows.length ? `
-                      <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA BẮC (${northRows.length} CÔNG TY)</td></tr>
-                      ${northRows.map(rowHtml).join('')}
-                      ${totalNorth ? subRowHtml(totalNorth, !isAdmin) : ''}
-                    ` : ''}
-                    ${southRows.length ? `
-                      <tr style="background:#f8fafc"><td colspan="5" style="font-size:11.5px;font-weight:700;color:#002244;letter-spacing:0.3px">KHU VỰC PHÍA NAM (${southRows.length} CÔNG TY)</td></tr>
-                      ${southRows.map(rowHtml).join('')}
-                      ${totalSouth ? subRowHtml(totalSouth, !isAdmin) : ''}
-                    ` : ''}
-                    ${isAdmin && grandAll ? subRowHtml(grandAll, true) : ''}
-                  ` : `
-                    ${showroomRows.length ? showroomRows.map(rowHtml).join('') : '<tr><td colspan="5" class="empty-state">Chưa có dữ liệu Showroom.</td></tr>'}
-                    ${totalShowrooms ? subRowHtml(totalShowrooms, true) : ''}
-                  `}
-                </tbody>
-              </table>
-            </div>
-          </div>
         `;
       })()}
-
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <h2 class="panel-title">Danh sách Xe tồn kho chi tiết (${invData.count} xe · Vốn tồn: ${fmtMoney(invData.totalCapital)})</h2>
-            <p class="muted">Các xe đã mua vào từ năm 2026 trở đi (chưa XHĐ bán ra) · Thời gian tồn tính đến ngày ${day}/${month}/${year}</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                ${isAdmin ? '<th>Đơn vị</th>' : ''}
-                <th>Thương hiệu</th>
-                <th>Dòng xe</th>
-                <th>Phiên bản</th>
-                <th>Năm SX</th>
-                <th>Số khung (VIN)</th>
-                <th>Thời điểm mua vào</th>
-                <th class="num">Giá mua vào</th>
-                <th class="num">Thời gian tồn</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${invData.cars.length ? invData.cars.map((c) => {
-                const ageBadge = c.daysInStock >= 60
-                  ? `<span class="badge badge-red">${c.daysInStock} ngày</span>`
-                  : c.daysInStock >= 30
-                    ? `<span class="badge badge-amber">${c.daysInStock} ngày</span>`
-                    : `<span class="badge badge-green">${c.daysInStock} ngày</span>`;
-                return `
-                  <tr>
-                    ${isAdmin ? `<td><strong>${esc(c.companyName)}</strong><br><span class="muted">${esc(c.showroom)}</span></td>` : ''}
-                    <td><strong>${esc(c.brand)}</strong></td>
-                    <td><strong>${esc(c.model)}</strong></td>
-                    <td>${esc(c.version)}</td>
-                    <td>${esc(c.year)}</td>
-                    <td style="font-family:Consolas,monospace;font-size:12px">${esc(c.vin)}</td>
-                    <td style="white-space:nowrap">${esc(c.buyDate)}</td>
-                    <td class="num"><strong>${fmtMoney(c.buyPrice)}</strong></td>
-                    <td class="num">${ageBadge}</td>
-                  </tr>
-                `;
-              }).join('') : `<tr><td colspan="${isAdmin ? 9 : 8}" class="empty-state">Hiện không có xe tồn kho.</td></tr>`}
-            </tbody>
-          </table>
-        </div>
-      </div>
     `;
   }
 
@@ -2562,10 +2477,18 @@
     const totalAvail = list.length;
     const postedCount = list.filter((c) => c.webStatus === 'ĐÃ ĐĂNG').length;
     const unpostedCount = totalAvail - postedCount;
-    const soldCount = (isRegionAdmin && scopeCompanyId === 'ALL')
-      ? invStats.sold.filter((c) => regionCoIds.has(c.companyId)).length
-      : invStats.sold.length;
 
+    const { year, month, day } = ui.reportDate;
+    const refIso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    let scopedExtLeads = state.leads || [];
+    if (scopeCompanyId !== 'ALL') {
+      scopedExtLeads = scopedExtLeads.filter((l) => l.companyId === scopeCompanyId);
+    } else if (isRegionAdmin) {
+      scopedExtLeads = scopedExtLeads.filter((l) => regionCoIds.has(l.companyId));
+    }
+    const extInv = window.Analytics.computeInventoryCars(state.leads || [], scopedExtLeads, refIso);
+
+    const activeViewTab = ui.filters.inventoryViewTab === 'external' ? 'external' : 'internal';
     const q = normalizeSearchText(ui.filters.internalSearch);
     const webFilter = ui.filters.internalWebStatus || 'ALL';
     const filtered = list.filter((c) => {
@@ -2577,36 +2500,118 @@
       return true;
     });
 
+    const filteredExt = (extInv.cars || []).filter((c) => {
+      if (!q) return true;
+      const hay = normalizeSearchText([c.companyName, c.showroom, c.brand, c.model, c.version, c.year, c.color, c.vin].join(' '));
+      return hay.includes(q);
+    });
+
     const filterCos = isGlobalAdmin ? state.companies : regionCos;
     const canPickCompany = (isGlobalAdmin || isRegionAdmin) && !actingCo;
     const showAdminImport = isGlobalAdmin && !actingCo;
     const defaultSheetUrl = (state.config && state.config.internalInventoryUrl) || 'https://docs.google.com/spreadsheets/d/1bw7JmHYj3V5AfygYFKXchlDoo7Ba4RU62drxy4Dl9Yc/';
 
+    const cardActiveStyle = 'border-color:#0057b8;box-shadow:0 0 0 2px rgba(0,87,184,0.22);background:#f0f6fd';
+
     return `
       <section class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">Xe QSD Nội bộ còn tồn</div>
+        <div class="kpi-card" data-inv-card="internal" style="cursor:pointer;${activeViewTab === 'internal' && webFilter === 'ALL' ? cardActiveStyle : ''}" title="Bấm để xem danh sách xe QSD Nội bộ">
+          <div class="kpi-top">
+            <div class="kpi-label">Xe QSD Nội bộ</div>
+            <span class="kpi-pill blue">Xem danh sách</span>
+          </div>
           <div class="kpi-value accent-blue">${fmtNum(totalAvail)} <small>xe</small></div>
-          <div class="kpi-meta">Chưa có khách · Sẵn sàng bán nội bộ</div>
+          <div class="kpi-meta">Chưa có khách · Bấm để xem bảng dưới</div>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Đã đăng Website</div>
+        <div class="kpi-card" data-inv-card="external" style="cursor:pointer;${activeViewTab === 'external' ? cardActiveStyle : ''}" title="Bấm để xem danh sách xe QSD Mua ngoài">
+          <div class="kpi-top">
+            <div class="kpi-label">Xe QSD Mua ngoài</div>
+            <span class="kpi-pill slate">Xem danh sách</span>
+          </div>
+          <div class="kpi-value" style="color:var(--thaco-navy)">${fmtNum(extInv.count)} <small>xe</small></div>
+          <div class="kpi-meta">Vốn tồn: <strong>${fmtMoney(extInv.totalCapital)}</strong> · Bấm để xem</div>
+        </div>
+        <div class="kpi-card" data-inv-card="posted" style="cursor:pointer;${activeViewTab === 'internal' && webFilter === 'ĐÃ ĐĂNG' ? cardActiveStyle : ''}" title="Bấm để lọc xe đã đăng Website">
+          <div class="kpi-top">
+            <div class="kpi-label">Xe đã đăng Website</div>
+            <span class="kpi-pill green">ĐÃ ĐĂNG</span>
+          </div>
           <div class="kpi-value accent-green">${fmtNum(postedCount)} <small>xe</small></div>
           <div class="kpi-meta">Đang hiển thị trên Website</div>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Chưa đăng Website</div>
+        <div class="kpi-card" data-inv-card="unposted" style="cursor:pointer;${activeViewTab === 'internal' && webFilter === 'CHƯA ĐĂNG' ? cardActiveStyle : ''}" title="Bấm để lọc xe chưa đăng Website">
+          <div class="kpi-top">
+            <div class="kpi-label">Xe chưa đăng Website</div>
+            <span class="kpi-pill amber">CHƯA ĐĂNG</span>
+          </div>
           <div class="kpi-value accent-amber">${fmtNum(unpostedCount)} <small>xe</small></div>
           <div class="kpi-meta">Có thể cập nhật trực tiếp ở bảng dưới</div>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Đã bán (XHĐ) &amp; trừ kho</div>
-          <div class="kpi-value">${fmtNum(soldCount)} <small>xe</small></div>
-          <div class="kpi-meta">Tự động trừ kho &amp; cộng chỉ tiêu NB</div>
-        </div>
       </section>
 
-      <div class="panel">
+      ${activeViewTab === 'external' ? `
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Danh sách Xe QSD Mua ngoài / Ký gửi tồn kho (${filteredExt.length} xe · Vốn tồn: ${fmtMoney(extInv.totalCapital)})</h2>
+              <p class="muted">Các xe đã mua vào từ năm 2026 trở đi (chưa XHĐ bán ra) · Thời gian tồn tính đến ngày ${day}/${month}/${year}</p>
+            </div>
+          </div>
+
+          <div class="panel-header" style="background:var(--surface-alt);gap:8px;flex-wrap:wrap">
+            <input type="text" class="search-input" id="internal-search" value="${esc(ui.filters.internalSearch)}" placeholder="Tìm Công ty, Showroom, Thương hiệu, Dòng xe, Số khung (VIN)..." style="min-width:240px;flex:1" />
+            ${canPickCompany ? `
+              <select id="internal-filter-company" style="padding:6px 10px;font-size:12.5px">
+                <option value="ALL">${isGlobalAdmin ? 'Tất cả Công ty' : 'Tất cả trong Miền'}</option>
+                ${filterCos.map((c) => `<option value="${esc(c.id)}" ${ui.filters.internalCompany === c.id ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name)}</option>`).join('')}
+              </select>
+            ` : ''}
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>STT</th>
+                  <th>Đơn vị / Showroom</th>
+                  <th>Thương hiệu / Dòng xe</th>
+                  <th>Phiên bản</th>
+                  <th>Năm SX</th>
+                  <th>Màu sắc</th>
+                  <th>Số khung (VIN)</th>
+                  <th>Thời điểm mua vào</th>
+                  <th class="num">Giá mua vào</th>
+                  <th class="num">Thời gian tồn</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredExt.length ? filteredExt.map((c, idx) => {
+                  const ageBadge = c.daysInStock >= 60
+                    ? `<span class="badge badge-red">${c.daysInStock} ngày</span>`
+                    : c.daysInStock >= 30
+                      ? `<span class="badge badge-amber">${c.daysInStock} ngày</span>`
+                      : `<span class="badge badge-green">${c.daysInStock} ngày</span>`;
+                  return `
+                    <tr>
+                      <td>${idx + 1}</td>
+                      <td><strong>${esc(c.companyName)}</strong><br><span class="muted">${esc(c.showroom)}</span></td>
+                      <td><strong>${esc(c.brand)}</strong> ${esc(c.model)}</td>
+                      <td>${esc(c.version || '—')}</td>
+                      <td>${esc(c.year || '—')}</td>
+                      <td>${esc(c.color || '—')}</td>
+                      <td style="font-family:Consolas,monospace;font-size:12px">${esc(c.vin || '—')}</td>
+                      <td style="white-space:nowrap">${esc(c.buyDate || '—')}</td>
+                      <td class="num"><strong>${fmtMoney(c.buyPrice)}</strong></td>
+                      <td class="num">${ageBadge}</td>
+                    </tr>
+                  `;
+                }).join('') : '<tr><td colspan="10" class="empty-state">Hiện không có xe QSD Mua ngoài nào tồn kho.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : `
+        <div class="panel">
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Danh sách Xe QSD Nội bộ cần bán (${filtered.length} xe)</h2>
@@ -2689,6 +2694,7 @@
           </table>
         </div>
       </div>
+      `}
     `;
   }
 
@@ -4175,6 +4181,25 @@
     if (icCompEl) icCompEl.addEventListener('change', (e) => { ui.filters.internalCompany = e.target.value; render(); });
     const icWebEl = document.getElementById('internal-filter-web');
     if (icWebEl) icWebEl.addEventListener('change', (e) => { ui.filters.internalWebStatus = e.target.value; render(); });
+
+    document.querySelectorAll('[data-inv-card]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const kind = card.dataset.invCard;
+        if (kind === 'external') {
+          ui.filters.inventoryViewTab = 'external';
+        } else if (kind === 'posted') {
+          ui.filters.inventoryViewTab = 'internal';
+          ui.filters.internalWebStatus = 'ĐÃ ĐĂNG';
+        } else if (kind === 'unposted') {
+          ui.filters.inventoryViewTab = 'internal';
+          ui.filters.internalWebStatus = 'CHƯA ĐĂNG';
+        } else {
+          ui.filters.inventoryViewTab = 'internal';
+          ui.filters.internalWebStatus = 'ALL';
+        }
+        render();
+      });
+    });
 
     const btnImportIc = document.getElementById('btn-import-internal-sheet');
     if (btnImportIc) btnImportIc.addEventListener('click', async () => {
