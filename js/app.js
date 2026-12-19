@@ -5270,11 +5270,13 @@
         }
 
         const gp = window.Analytics.computeGrossProfitByBrand(state.leads, scopedLeads, state.masterData.brands);
+        const gpFull = window.Analytics.computeGrossProfitReport(state.leads, scopedLeads);
         lines.push(`LỢI NHUẬN GỘP LŨY KẾ (từ 2026): ${gp.summary.soldCount} xe XHĐ, Doanh thu=${gp.summary.totalRevenue.toFixed(1)} tr, Giá vốn+TT=${(gp.summary.totalCostOfGoods + gp.summary.totalRefurbish).toFixed(1)} tr, LN gộp=${gp.summary.totalGrossProfit.toFixed(1)} tr (Biên ${gp.summary.avgMargin.toFixed(1)}%)`);
+        lines.push('LỢI NHUẬN GỘP THEO THƯƠNG HIỆU: ' + (gp.byBrand || []).map((b) => `${b.brand}: ${b.soldCount} xe, DT=${b.revenue.toFixed(1)}tr, LN=${b.grossProfit.toFixed(1)}tr (${b.marginPct.toFixed(1)}%)`).join(' | '));
 
         const gpByMonth = new Map();
         const gpByCo = new Map();
-        (gp.rows || []).forEach((r) => {
+        (gpFull.rows || []).forEach((r) => {
           const mDate = String(r.invoiceDate || '').match(/^(\d{4})-(\d{1,2})/);
           if (!mDate) return;
           const yNum = Number(mDate[1]);
