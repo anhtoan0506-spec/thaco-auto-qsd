@@ -46,8 +46,7 @@ const API_ROUTES = {
   '/api/db-sync': () => import('./api/db-sync.js'),
   '/api/sheets-proxy': () => import('./api/sheets-proxy.js'),
   '/api/gsheet-import': () => import('./api/gsheet-import.js'),
-  '/api/gsheet-plan': () => import('./api/gsheet-plan.js'),
-  '/api/gemini-chat': () => import('./api/gemini-chat.js')
+  '/api/gsheet-plan': () => import('./api/gsheet-plan.js')
 };
 
 function acceptsGzip(req) {
