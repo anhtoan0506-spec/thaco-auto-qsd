@@ -68,6 +68,51 @@ export async function GET(request) {
       });
     }
 
+    // Xuất toàn bộ Database ra file .sql chuẩn PostgreSQL (chỉ ADMIN mới được phép)
+    if (mode === 'export-sql') {
+      if (!isAdmin) {
+        return jsonRes({ ok: false, error: 'Chỉ Tài khoản Admin mới có quyền xuất sao lưu toàn bộ Database.' }, 403);
+      }
+      const [allUsers, allKv, allLeads] = await Promise.all([
+        sql`SELECT id, email, password_hash, password_salt, hash_algo, full_name, role, company_id, company_name, status, created_at FROM app_users ORDER BY created_at ASC`,
+        sql`SELECT key, value, updated_at FROM app_kv ORDER BY key ASC`,
+        sql`SELECT id, company_id, updated_at, data FROM app_leads ORDER BY id ASC`
+      ]);
+      const q = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+      const lines = [
+        '-- THACO AUTO QSD Full Database Backup (PostgreSQL)',
+        `-- Exported at: ${new Date().toISOString()}`,
+        'BEGIN;',
+        'SET standard_conforming_strings = on;',
+        'DELETE FROM app_sessions;'
+      ];
+      allUsers.forEach((u) => {
+        lines.push(
+          `INSERT INTO app_users (id, email, password_hash, password_salt, hash_algo, full_name, role, company_id, company_name, status, created_at) VALUES (${q(u.id)}, ${q(u.email)}, ${q(u.password_hash)}, ${q(u.password_salt)}, ${q(u.hash_algo || 'PBKDF2-SHA256')}, ${q(u.full_name)}, ${q(u.role)}, ${q(u.company_id)}, ${q(u.company_name)}, ${q(u.status || 'approved')}, ${q(u.created_at ? new Date(u.created_at).toISOString() : new Date().toISOString())}::timestamptz) ON CONFLICT (email) DO UPDATE SET id = EXCLUDED.id, password_hash = EXCLUDED.password_hash, password_salt = EXCLUDED.password_salt, hash_algo = EXCLUDED.hash_algo, full_name = EXCLUDED.full_name, role = EXCLUDED.role, company_id = EXCLUDED.company_id, company_name = EXCLUDED.company_name, status = EXCLUDED.status;`
+        );
+      });
+      allKv.forEach((k) => {
+        lines.push(
+          `INSERT INTO app_kv (key, value, updated_at) VALUES (${q(k.key)}, ${q(JSON.stringify(k.value))}::jsonb, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();`
+        );
+      });
+      allLeads.forEach((l) => {
+        lines.push(
+          `INSERT INTO app_leads (id, company_id, updated_at, data) VALUES (${q(l.id)}, ${q(l.company_id)}, ${q(l.updated_at || '')}, ${q(JSON.stringify(l.data))}::jsonb) ON CONFLICT (id) DO UPDATE SET company_id = EXCLUDED.company_id, updated_at = EXCLUDED.updated_at, data = EXCLUDED.data;`
+        );
+      });
+      lines.push('COMMIT;');
+      await recordServerAudit('EXPORT_SQL_BACKUP', `Xuất sao lưu SQL toàn hệ thống (${allUsers.length} users, ${allLeads.length} leads)`, user.email);
+      return new Response(lines.join('\n'), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/sql; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="thaco-auto-qsd-backup.sql"',
+          'Cache-Control': 'no-store'
+        }
+      });
+    }
+
     // Chế độ meta (mặc định): trả về user + cấu hình + kế hoạch + tổng số hồ sơ (~120KB, phản hồi < 200ms)
     const countQuery = isAdmin
       ? sql`SELECT COUNT(*)::int AS cnt FROM app_leads`
