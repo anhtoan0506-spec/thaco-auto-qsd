@@ -771,15 +771,22 @@
       return null;
     };
     (leads || []).forEach((l) => {
+      const formNorm = String(l.transactionForm || '').trim().toUpperCase();
+      const srcNorm = String(l.buyUsed?.sourceType || '').trim().toUpperCase();
+      const isInternalRow = srcNorm.includes('NỘI BỘ') || (!srcNorm && formNorm.includes('NỘI BỘ'));
+
+      // 1. Mua vào (KHĐ): chỉ tính xe mua ngoài/ký gửi, loại trừ xe nội bộ
       const s = l.sellUsed || {};
-      if (String(s.statusLast || '').trim().toUpperCase() === 'BOOKING') {
+      if (!formNorm.includes('NỘI BỘ') && String(s.statusLast || '').trim().toUpperCase() === 'BOOKING') {
         const bYm = parseYm(s.buyDate, s.buyMonth);
         if (bYm && bYm.y === year && bYm.m >= 1 && bYm.m <= 12) {
           months[bYm.m - 1].buyKhd += 1;
         }
       }
+
+      // 2. Bán ra (XHĐ): chỉ tính xe QSD mua ngoài, loại trừ xe QSD nội bộ
       const b = l.buyUsed || {};
-      if (String(b.statusLast || '').trim().toUpperCase() !== 'FAIL') {
+      if (!isInternalRow && String(b.statusLast || '').trim().toUpperCase() !== 'FAIL') {
         const sYm = parseYm(b.invoiceDate, b.invoiceMonth);
         if (sYm && sYm.y === year && sYm.m >= 1 && sYm.m <= 12) {
           months[sYm.m - 1].sellXhd += 1;
