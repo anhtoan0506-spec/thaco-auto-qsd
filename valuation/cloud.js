@@ -85,6 +85,13 @@
         method: 'POST',
         body: JSON.stringify({ action: 'clearHistory' })
       });
+    },
+
+    async importFromSupabase() {
+      return apiReq('/api/valuation', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'importFromSupabase' })
+      });
     }
   };
 })();

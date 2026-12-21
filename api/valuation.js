@@ -177,6 +177,75 @@ export async function POST(request) {
       return jsonRes({ ok: true });
     }
 
+    if (action === 'importFromSupabase') {
+      if (!isAdmin) return jsonRes({ ok: false, error: 'Chỉ Admin mới được đồng bộ dữ liệu từ Supabase.' }, 403);
+      const SUPABASE_URL = 'https://nvacdzbopqtdkqxexran.supabase.co';
+      const SUPABASE_KEY = 'sb_publishable_WfRMTgRvw7V8ErP5bhumtQ_6yPYAmB6';
+      const sbHeaders = {
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': 'application/json'
+      };
+      const sbGet = async (p) => {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/${p}`, { headers: sbHeaders });
+        if (!r.ok) throw new Error(`Supabase ${r.status}: ${await r.text().catch(() => r.statusText)}`);
+        return r.json();
+      };
+
+      // 1. State keys (models, users, settings)
+      const coreRows = await sbGet('app_state?id=in.(models,users,settings)&select=id,payload');
+      let stateKeysCount = 0;
+      for (const row of (coreRows || [])) {
+        await sql`
+          INSERT INTO valuation_state (id, payload, updated_at)
+          VALUES (${row.id}, ${JSON.stringify(row.payload ?? {})}::jsonb, NOW())
+          ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+        `;
+        stateKeysCount++;
+      }
+
+      // 2. All car images (img_*) in batches of 15
+      const imgKeyRows = await sbGet('app_state?id=like.img_*&select=id&limit=2000');
+      const imgIds = (imgKeyRows || []).map((r) => r.id).filter(Boolean);
+      let imagesCount = 0;
+      for (let i = 0; i < imgIds.length; i += 15) {
+        const batch = imgIds.slice(i, i + 15);
+        const inList = batch.map((id) => `"${String(id).replace(/"/g, '')}"`).join(',');
+        const batchRows = await sbGet(`app_state?id=in.(${encodeURIComponent(inList)})&select=id,payload`);
+        for (const row of (batchRows || [])) {
+          await sql`
+            INSERT INTO valuation_state (id, payload, updated_at)
+            VALUES (${row.id}, ${JSON.stringify(row.payload ?? {})}::jsonb, NOW())
+            ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+          `;
+          imagesCount++;
+        }
+      }
+
+      // 3. Valuation history
+      const histRows = await sbGet('valuation_history?select=id,payload,created_at&order=created_at.desc&limit=500');
+      let historyCount = 0;
+      for (const row of (histRows || [])) {
+        if (!row.id) continue;
+        await sql`
+          INSERT INTO valuation_history (id, company_id, created_by, payload, created_at)
+          VALUES (${String(row.id)}, '', 'supabase-import', ${JSON.stringify(row.payload ?? {})}::jsonb, ${row.created_at || new Date().toISOString()}::timestamptz)
+          ON CONFLICT (id) DO NOTHING
+        `;
+        historyCount++;
+      }
+
+      await recordServerAudit(
+        'VALUATION_IMPORT_SUPABASE',
+        `Đồng bộ từ Supabase: ${stateKeysCount} cấu hình, ${imagesCount} ảnh xe, ${historyCount} lịch sử`,
+        user.email
+      );
+      return jsonRes({
+        ok: true,
+        imported: { stateKeys: stateKeysCount, images: imagesCount, history: historyCount }
+      });
+    }
+
     return jsonRes({ ok: false, error: 'Action không hợp lệ.' }, 400);
   } catch (err) {
     return jsonRes({ ok: false, error: err.message }, 500);
