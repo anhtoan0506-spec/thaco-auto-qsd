@@ -5771,6 +5771,17 @@
     document.getElementById('btn-cancel-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
     document.getElementById('lead-form').addEventListener('submit', handleLeadSubmit);
 
+    const kpiDlg = document.getElementById('kpi-detail-dialog');
+    if (kpiDlg) {
+      const btnCloseKpi = document.getElementById('btn-close-kpi-detail');
+      const btnCancelKpi = document.getElementById('btn-cancel-kpi-detail');
+      if (btnCloseKpi) btnCloseKpi.addEventListener('click', () => kpiDlg.close());
+      if (btnCancelKpi) btnCancelKpi.addEventListener('click', () => kpiDlg.close());
+      kpiDlg.addEventListener('click', (e) => {
+        if (e.target === kpiDlg) kpiDlg.close();
+      });
+    }
+
     document.getElementById('btn-delete-lead').addEventListener('click', async () => {
       const id = document.getElementById('f-id').value;
       if (!id || !confirm('Xóa hồ sơ khách hàng này trên App và trên Google Sheet Tổng (DATA_TONG)?')) return;
