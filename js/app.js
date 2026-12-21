@@ -356,7 +356,6 @@
         ${renderReportDateControls(user)}
         ${(!isGlobalAdmin && !isRegionAdmin && ui.adminTab === 'entry') ? '<button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>' : ''}
         ${isGlobalAdmin ? '<button class="btn btn-primary" id="btn-pull-master">↓ Kéo Sheet Tổng</button>' : ''}
-        <button type="button" class="btn btn-secondary" id="btn-change-pwd-top" title="Đổi mật khẩu tài khoản">Đổi mật khẩu</button>
       `;
 
       const coName = isRegionAdmin ? regionLabel : (co ? co.name : '');
@@ -463,7 +462,6 @@
         <span class="badge badge-blue" style="padding:6px 10px">${esc(co.name)}</span>
         ${renderReportDateControls(user)}
         <button class="btn btn-primary" id="btn-new-lead">+ Nhập khách hàng</button>
-        <button type="button" class="btn btn-secondary" id="btn-change-pwd-top" title="Đổi mật khẩu tài khoản">Đổi mật khẩu</button>
       `;
 
       const cTitles = {
