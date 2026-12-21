@@ -101,14 +101,15 @@
       if (raw) sessionUser = JSON.parse(raw);
     } catch {}
 
-    const loggedIn = Boolean(sessionUser && sessionUser.username);
+    const isEmbedded = window.self !== window.top;
+    const loggedIn = isEmbedded || Boolean(sessionUser && sessionUser.username);
     $('userLoginSection').classList.toggle('hidden', loggedIn);
     $('appHeader').classList.toggle('hidden', !loggedIn);
     $('appMain').classList.toggle('hidden', !loggedIn);
 
     if (loggedIn) {
-      $('loggedUserLabel').textContent = sessionUser.fullName || sessionUser.username;
-      const isAdmin = sessionUser.role === 'admin';
+      $('loggedUserLabel').textContent = (sessionUser && (sessionUser.fullName || sessionUser.username)) || 'Đang đồng bộ tài khoản...';
+      const isAdmin = Boolean(sessionUser && sessionUser.role === 'admin');
       $('navAdminLink').classList.toggle('hidden', !isAdmin);
     } else {
       $('navAdminLink').classList.add('hidden');
@@ -1400,18 +1401,29 @@
   if (window.self !== window.top && $('btnUserLogout')) {
     $('btnUserLogout').classList.add('hidden');
   }
+  const applyParentAuthUser = (authUser) => {
+    if (!authUser || (!authUser.email && !authUser.username)) return;
+    sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify({
+      username: authUser.email || authUser.username,
+      fullName: authUser.fullName || authUser.email || authUser.username,
+      role: (authUser.role === 'ADMIN' || authUser.role === 'admin') ? 'admin' : 'user',
+      companyId: authUser.companyId,
+      companyName: authUser.companyName
+    }));
+    checkUserAuth();
+  };
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    if (event.data && event.data.type === 'VALUATION_AUTH_USER') {
+      applyParentAuthUser(event.data.user);
+    }
+  });
+  if (window.self !== window.top && window.parent) {
+    window.parent.postMessage({ type: 'VALUATION_READY' }, window.location.origin);
+  }
   if (window.ThacoCloud && typeof window.ThacoCloud.getCurrentAuthUser === 'function') {
     window.ThacoCloud.getCurrentAuthUser().then((authUser) => {
-      if (authUser && authUser.email) {
-        sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify({
-          username: authUser.email,
-          fullName: authUser.fullName || authUser.email,
-          role: authUser.role === 'ADMIN' ? 'admin' : 'user',
-          companyId: authUser.companyId,
-          companyName: authUser.companyName
-        }));
-        checkUserAuth();
-      }
+      if (authUser && authUser.email) applyParentAuthUser(authUser);
     }).catch(() => {});
   }
   $('historyTableBody').addEventListener('click', (e) => {
