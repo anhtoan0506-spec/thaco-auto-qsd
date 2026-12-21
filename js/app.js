@@ -289,7 +289,7 @@
       nav.innerHTML = `
         <div class="nav-group-label">Điều hành</div>
         <button class="nav-item ${ui.adminTab === 'dashboard' ? 'active' : ''}" data-admin-tab="dashboard">
-          ${SVG_ICONS.dashboard}<span>Dashboard Quản trị</span>
+          ${SVG_ICONS.dashboard}<span>Tổng quan</span>
         </button>
         <button class="nav-item ${ui.adminTab === 'report' ? 'active' : ''}" data-admin-tab="report">
           ${SVG_ICONS.report}<span>Báo cáo</span>
@@ -357,8 +357,8 @@
       const coName = isRegionAdmin ? regionLabel : (co ? co.name : '');
       const titles = {
         dashboard: isGlobalAdmin
-          ? ['Dashboard Quản trị xe Du lịch Đã Qua Sử Dụng', 'Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho toàn quốc']
-          : [`Dashboard Quản trị — ${coName}`, `Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho của ${coName}`],
+          ? ['TỔNG QUAN — Quản trị xe Du lịch Đã Qua Sử Dụng', 'Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho toàn quốc']
+          : [`TỔNG QUAN — ${coName}`, `Theo dõi Real-time Thực hiện, Lợi nhuận gộp & Xe tồn kho của ${coName}`],
         entry: [`Nhập thông tin Khách hàng — ${coName}`, `Showroom quản lý: ${co ? co.showrooms.join(', ') : ''} · Dữ liệu cô lập theo đơn vị`],
         report: isGlobalAdmin
           ? ['BÁO CÁO TỔNG HỢP XE DU LỊCH ĐÃ QUA SỬ DỤNG - KHỐI BÁN LẺ', 'Thống kê theo Thương hiệu/Dòng xe và 21 Công ty tỉnh thành']
@@ -430,7 +430,7 @@
         ${isMain ? `
           <div class="nav-group-label">Điều hành &amp; Kế hoạch</div>
           <button class="nav-item ${ui.companyTab === 'dashboard' ? 'active' : ''}" data-company-tab="dashboard">
-            ${SVG_ICONS.dashboard}<span>Dashboard Quản trị</span>
+            ${SVG_ICONS.dashboard}<span>Tổng quan</span>
           </button>
           <button class="nav-item ${ui.companyTab === 'report' ? 'active' : ''}" data-company-tab="report">
             ${SVG_ICONS.report}<span>Báo cáo</span>
@@ -463,7 +463,7 @@
 
       const cTitles = {
         entry: `Nhập thông tin Khách hàng — ${co.name}`,
-        dashboard: `Dashboard Quản trị — ${co.name}`,
+        dashboard: `TỔNG QUAN — ${co.name}`,
         report: `Báo cáo Thực hiện — ${co.name}`,
         targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`,
         profit: `Báo cáo Lợi nhuận gộp — ${co.name}`,
@@ -986,7 +986,7 @@
     const buyOverdue30 = buyOverdue.filter((x) => x.days > 30);
     const sellOverdue30 = sellOverdue.filter((x) => x.days > 30);
     return `
-      <section class="grid-2-equal" style="margin-bottom:14px">
+      <section class="kpi-grid-4" style="margin-bottom:14px">
         <div class="kpi-card clickable" data-open-overdue="buy" role="button" tabindex="0" style="border-left:4px solid #dc2626;cursor:pointer">
           <div class="kpi-top">
             <div class="kpi-label" style="color:#991b1b;font-weight:700">KH MUA XE (quá 10 ngày chưa chăm sóc)</div>
@@ -1071,6 +1071,367 @@
       });
     }
     document.getElementById('overdue-care-dialog').showModal();
+  }
+
+  let lastDashDrillCtx = null;
+
+  function openKpiDetailModal(kind) {
+    const ctx = lastDashDrillCtx;
+    if (!ctx) return;
+    const {
+      state, dashLeads, isGroupOrRegion, isAdmin, regionFilter, activeCo,
+      year, month, day, isDashAll, gpBrand, gpFull, invData, internalInvList,
+      periodGp, cumGp, periodMargin, periodGpCount
+    } = ctx;
+
+    const titleEl = document.getElementById('kpi-detail-title');
+    const subEl = document.getElementById('kpi-detail-sub');
+    const bodyEl = document.getElementById('kpi-detail-body');
+    const dlg = document.getElementById('kpi-detail-dialog');
+    if (!bodyEl || !dlg) return;
+
+    const periodText = isDashAll ? `Cả năm ${year}` : `Tháng ${month}/${year} (đến ngày ${day}/${month})`;
+    const scopeText = isAdmin ? 'Toàn quốc (21 Công ty)' : (regionFilter ? regionFilter : (activeCo ? activeCo.name : 'Đơn vị'));
+
+    if (kind === 'buy' || kind === 'sell') {
+      const isBuy = kind === 'buy';
+      const rows = [];
+      (dashLeads || []).forEach((l) => {
+        const formUpper = String(l.transactionForm || '').toUpperCase();
+        if (isBuy) {
+          const s = l.sellUsed || {};
+          if (formUpper.includes('NỘI BỘ')) return;
+          if (String(s.statusLast || '').trim().toUpperCase() !== 'BOOKING') return;
+          const m = String(s.buyDate || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+          if (!m) return;
+          const ry = Number(m[1]), rm = Number(m[2]), rd = Number(m[3]);
+          if (ry !== year) return;
+          if (!isDashAll && (rm !== month || rd > day)) return;
+          rows.push({
+            id: l.id,
+            companyName: l.companyName || l.companyId || '',
+            showroom: l.showroom || '',
+            customerName: l.customerName || '—',
+            phone: l.phone || '',
+            carLabel: [s.brand, s.model, s.version, s.year, s.color].filter(Boolean).join(' · '),
+            vin: s.vin || '',
+            plate: s.plate || '',
+            date: s.buyDate || '',
+            price: Number(s.buyPrice || 0),
+            form: l.transactionForm || ''
+          });
+        } else {
+          const b = l.buyUsed || {};
+          const srcUpper = String(b.sourceType || '').toUpperCase();
+          const isInternal = srcUpper.includes('NỘI BỘ') || (!srcUpper && formUpper.includes('NỘI BỘ'));
+          if (isInternal) return;
+          if (String(b.statusLast || '').trim().toUpperCase() === 'FAIL') return;
+          const m = String(b.invoiceDate || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+          if (!m) return;
+          const ry = Number(m[1]), rm = Number(m[2]), rd = Number(m[3]);
+          if (ry !== year) return;
+          if (!isDashAll && (rm !== month || rd > day)) return;
+          rows.push({
+            id: l.id,
+            companyName: l.companyName || l.companyId || '',
+            showroom: l.showroom || '',
+            customerName: l.customerName || '—',
+            phone: l.phone || '',
+            carLabel: [b.brand, b.model, b.version, b.year, b.color].filter(Boolean).join(' · '),
+            vin: b.vin || '',
+            plate: '',
+            date: b.invoiceDate || '',
+            price: Number(b.invoicePrice || 0),
+            form: l.transactionForm || ''
+          });
+        }
+      });
+      rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+      titleEl.textContent = isBuy
+        ? `Danh sách Khách hàng MUA VÀO (KHĐ) — ${rows.length} xe`
+        : `Danh sách Khách hàng BÁN RA (XHĐ) — ${rows.length} xe`;
+      subEl.textContent = `${scopeText} · ${periodText}`;
+
+      const renderLeadRows = (list) => {
+        if (!list.length) {
+          return `<tr><td colspan="7" class="empty-state">Không có dữ liệu phù hợp trong kỳ đang chọn.</td></tr>`;
+        }
+        return list.map((r, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${esc(r.companyName)}</strong><br><span class="muted">${esc(r.showroom || '—')}</span></td>
+            <td><strong>${esc(r.customerName)}</strong>${r.phone ? `<br><span class="muted">${esc(r.phone)}</span>` : ''}</td>
+            <td>${esc(r.carLabel || '—')}${r.form ? `<br><span class="muted" style="font-size:11px">${esc(r.form)}</span>` : ''}</td>
+            <td><code>${esc(r.vin || '—')}</code>${r.plate ? `<br><span class="muted">${esc(r.plate)}</span>` : ''}</td>
+            <td style="white-space:nowrap">${esc(r.date || '—')}</td>
+            <td class="num"><strong>${r.price > 0 ? fmtMoney(r.price) : '—'}</strong></td>
+          </tr>
+        `).join('');
+      };
+
+      bodyEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+          <input type="text" id="kpi-detail-search" placeholder="Tìm tên KH, SĐT, số khung, dòng xe, đơn vị..." style="min-width:280px;flex:1;max-width:440px" />
+          <span class="badge ${isBuy ? 'badge-amber' : 'badge-green'}">Tổng cộng: ${fmtNum(rows.length)} xe</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Đơn vị / Showroom</th>
+                <th>Khách hàng / SĐT</th>
+                <th>Thông tin xe</th>
+                <th>Số khung / Biển số</th>
+                <th>${isBuy ? 'Ngày mua vào' : 'Ngày XHĐ'}</th>
+                <th class="num">${isBuy ? 'Giá mua (Trđ)' : 'Giá bán XHĐ (Trđ)'}</th>
+              </tr>
+            </thead>
+            <tbody id="kpi-detail-tbody">${renderLeadRows(rows)}</tbody>
+          </table>
+        </div>
+      `;
+
+      const searchInput = document.getElementById('kpi-detail-search');
+      if (searchInput) {
+        searchInput.addEventListener('input', () => {
+          const q = normalizeSearchText(searchInput.value);
+          const filtered = !q ? rows : rows.filter((r) =>
+            normalizeSearchText([r.companyName, r.showroom, r.customerName, r.phone, r.carLabel, r.vin, r.plate, r.date].join(' ')).includes(q)
+          );
+          const tb = document.getElementById('kpi-detail-tbody');
+          if (tb) tb.innerHTML = renderLeadRows(filtered);
+        });
+      }
+      dlg.showModal();
+      return;
+    }
+
+    if (kind === 'profit') {
+      titleEl.textContent = 'Chi tiết LỢI NHUẬN GỘP';
+      subEl.textContent = `${scopeText} · Kỳ lọc ${periodText}: ${fmtMoney(periodGp)} (${fmtNum(periodGpCount)} xe · Biên ${periodMargin.toFixed(1)}%) · Lũy kế: ${fmtMoney(cumGp)}`;
+
+      const groupMap = new Map();
+      if (isGroupOrRegion) {
+        (state.companies || []).forEach((c) => {
+          if (regionFilter && c.region !== regionFilter) return;
+          groupMap.set(c.id, { name: c.name, soldCount: 0, revenue: 0, cost: 0, gp: 0 });
+        });
+        (gpFull.rows || []).forEach((r) => {
+          if (!(r.revenue > 0 && r.hasCostData)) return;
+          const cur = groupMap.get(r.companyId) || { name: r.companyName || r.companyId || 'Khác', soldCount: 0, revenue: 0, cost: 0, gp: 0 };
+          cur.soldCount++;
+          cur.revenue += r.revenue;
+          cur.cost += r.totalCost;
+          cur.gp += r.grossProfit;
+          groupMap.set(r.companyId, cur);
+        });
+      } else {
+        (gpFull.rows || []).forEach((r) => {
+          if (!(r.revenue > 0 && r.hasCostData)) return;
+          const key = r.showroom || 'Chưa phân Showroom';
+          const cur = groupMap.get(key) || { name: key, soldCount: 0, revenue: 0, cost: 0, gp: 0 };
+          cur.soldCount++;
+          cur.revenue += r.revenue;
+          cur.cost += r.totalCost;
+          cur.gp += r.grossProfit;
+          groupMap.set(key, cur);
+        });
+      }
+      const unitRows = Array.from(groupMap.values()).sort((a, b) => b.gp - a.gp);
+      const unitColTitle = isGroupOrRegion ? 'Công ty Tỉnh thành' : 'Showroom';
+
+      bodyEl.innerHTML = `
+        <div class="grid-2-equal" style="gap:16px;align-items:start">
+          <div>
+            <h3 style="margin:0 0 8px;font-size:14px">1. Lợi nhuận gộp theo Thương hiệu (Lũy kế)</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Thương hiệu</th><th class="num">Xe</th><th class="num">Doanh thu</th><th class="num">Giá vốn</th><th class="num">LN gộp</th><th class="num">Biên</th></tr>
+                </thead>
+                <tbody>
+                  ${(gpBrand.byBrand || []).map((b) => `
+                    <tr>
+                      <td><strong>${esc(b.brand)}</strong></td>
+                      <td class="num">${fmtNum(b.soldCount)}</td>
+                      <td class="num">${fmtMoney(b.revenue)}</td>
+                      <td class="num">${fmtMoney(b.cost)}</td>
+                      <td class="num"><strong style="color:${b.grossProfit >= 0 ? 'var(--green-600)' : 'var(--red-600)'}">${fmtMoney(b.grossProfit)}</strong></td>
+                      <td class="num">${b.revenue > 0 ? b.marginPct.toFixed(1) + '%' : '—'}</td>
+                    </tr>
+                  `).join('')}
+                  <tr class="grand-total">
+                    <td>TỔNG CỘNG</td>
+                    <td class="num">${fmtNum(gpBrand.summary.soldCount)}</td>
+                    <td class="num">${fmtMoney(gpBrand.summary.totalRevenue)}</td>
+                    <td class="num">${fmtMoney(gpBrand.summary.totalCostOfGoods + gpBrand.summary.totalRefurbish)}</td>
+                    <td class="num">${fmtMoney(gpBrand.summary.totalGrossProfit)}</td>
+                    <td class="num">${gpBrand.summary.avgMargin.toFixed(1)}%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3 style="margin:0 0 8px;font-size:14px">2. Lợi nhuận gộp theo ${esc(unitColTitle)} (Lũy kế)</h3>
+            <div class="table-wrap" style="max-height:420px;overflow-y:auto">
+              <table>
+                <thead>
+                  <tr><th>${esc(unitColTitle)}</th><th class="num">Xe</th><th class="num">Doanh thu</th><th class="num">Giá vốn</th><th class="num">LN gộp</th><th class="num">Biên</th></tr>
+                </thead>
+                <tbody>
+                  ${unitRows.length ? unitRows.map((u) => {
+                    const mg = u.revenue > 0 ? (u.gp / u.revenue) * 100 : 0;
+                    return `
+                      <tr>
+                        <td><strong>${esc(u.name)}</strong></td>
+                        <td class="num">${fmtNum(u.soldCount)}</td>
+                        <td class="num">${fmtMoney(u.revenue)}</td>
+                        <td class="num">${fmtMoney(u.cost)}</td>
+                        <td class="num"><strong style="color:${u.gp >= 0 ? 'var(--green-600)' : 'var(--red-600)'}">${fmtMoney(u.gp)}</strong></td>
+                        <td class="num">${u.revenue > 0 ? mg.toFixed(1) + '%' : '—'}</td>
+                      </tr>
+                    `;
+                  }).join('') : `<tr><td colspan="6" class="empty-state">Chưa có dữ liệu lợi nhuận gộp.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+      dlg.showModal();
+      return;
+    }
+
+    if (kind === 'inventory') {
+      const extCars = invData.cars || [];
+      const intCars = internalInvList || [];
+      const totalAll = extCars.length + intCars.length;
+      titleEl.textContent = `Chi tiết TỒN KHO — ${fmtNum(totalAll)} xe`;
+      subEl.textContent = `${scopeText} · Mua ngoài/Ký gửi: ${fmtNum(extCars.length)} xe · Xe QSD Nội bộ: ${fmtNum(intCars.length)} xe`;
+
+      const brandOrder = ['KIA', 'MAZDA', 'PEUGEOT', 'BMW', 'MINI'];
+      const brandMap = new Map();
+      const addBrandCount = (brRaw, field) => {
+        const br = String(brRaw || 'KHÁC').trim().toUpperCase() || 'KHÁC';
+        const cur = brandMap.get(br) || { brand: br, ext: 0, int: 0 };
+        cur[field]++;
+        brandMap.set(br, cur);
+      };
+      extCars.forEach((c) => addBrandCount(c.brand, 'ext'));
+      intCars.forEach((c) => addBrandCount(c.brand, 'int'));
+      const brandRows = Array.from(brandMap.values()).sort((a, b) => {
+        const ia = brandOrder.indexOf(a.brand);
+        const ib = brandOrder.indexOf(b.brand);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return (b.ext + b.int) - (a.ext + a.int);
+      });
+
+      const unitMap = new Map();
+      if (isGroupOrRegion) {
+        (state.companies || []).forEach((c) => {
+          if (regionFilter && c.region !== regionFilter) return;
+          unitMap.set(c.id, { name: c.name, ext: 0, int: 0 });
+        });
+        extCars.forEach((c) => {
+          const cid = c.companyId || 'KHAC';
+          const cur = unitMap.get(cid) || { name: c.companyName || cid, ext: 0, int: 0 };
+          cur.ext++;
+          unitMap.set(cid, cur);
+        });
+        intCars.forEach((c) => {
+          const cid = c.companyId || 'KHAC';
+          const cur = unitMap.get(cid) || { name: c.companyName || cid, ext: 0, int: 0 };
+          cur.int++;
+          unitMap.set(cid, cur);
+        });
+      } else {
+        extCars.forEach((c) => {
+          const sr = c.showroom || 'Chưa phân Showroom';
+          const cur = unitMap.get(sr) || { name: sr, ext: 0, int: 0 };
+          cur.ext++;
+          unitMap.set(sr, cur);
+        });
+        intCars.forEach((c) => {
+          const sr = c.showroom || 'Kho Công ty';
+          const cur = unitMap.get(sr) || { name: sr, ext: 0, int: 0 };
+          cur.int++;
+          unitMap.set(sr, cur);
+        });
+      }
+      const unitRows = Array.from(unitMap.values()).sort((a, b) => (b.ext + b.int) - (a.ext + a.int));
+      const unitColLabel = isGroupOrRegion ? 'Công ty Tỉnh thành' : 'Showroom / Kho';
+
+      bodyEl.innerHTML = `
+        <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px">
+          <div class="kpi-card" style="padding:12px 14px">
+            <div class="kpi-label">Tổng tồn kho</div>
+            <div class="kpi-value accent-blue">${fmtNum(totalAll)} <small>xe</small></div>
+          </div>
+          <div class="kpi-card" style="padding:12px 14px">
+            <div class="kpi-label">Xe QSD Mua ngoài / Ký gửi</div>
+            <div class="kpi-value accent-amber">${fmtNum(extCars.length)} <small>xe</small></div>
+          </div>
+          <div class="kpi-card" style="padding:12px 14px">
+            <div class="kpi-label">Xe QSD Nội bộ</div>
+            <div class="kpi-value accent-green">${fmtNum(intCars.length)} <small>xe</small></div>
+          </div>
+        </div>
+        <div class="grid-2-equal" style="gap:16px;align-items:start">
+          <div>
+            <h3 style="margin:0 0 8px;font-size:14px">1. Tồn kho theo Thương hiệu</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Thương hiệu</th><th class="num">Mua ngoài/KG</th><th class="num">Xe Nội bộ</th><th class="num">Tổng tồn</th></tr>
+                </thead>
+                <tbody>
+                  ${brandRows.map((b) => `
+                    <tr>
+                      <td><strong>${esc(b.brand)}</strong></td>
+                      <td class="num">${fmtNum(b.ext)}</td>
+                      <td class="num">${fmtNum(b.int)}</td>
+                      <td class="num"><strong>${fmtNum(b.ext + b.int)}</strong></td>
+                    </tr>
+                  `).join('')}
+                  <tr class="grand-total">
+                    <td>TỔNG CỘNG</td>
+                    <td class="num">${fmtNum(extCars.length)}</td>
+                    <td class="num">${fmtNum(intCars.length)}</td>
+                    <td class="num">${fmtNum(totalAll)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3 style="margin:0 0 8px;font-size:14px">2. Tồn kho theo ${esc(unitColLabel)}</h3>
+            <div class="table-wrap" style="max-height:400px;overflow-y:auto">
+              <table>
+                <thead>
+                  <tr><th>${esc(unitColLabel)}</th><th class="num">Mua ngoài/KG</th><th class="num">Xe Nội bộ</th><th class="num">Tổng tồn</th></tr>
+                </thead>
+                <tbody>
+                  ${unitRows.map((u) => `
+                    <tr>
+                      <td><strong>${esc(u.name)}</strong></td>
+                      <td class="num">${fmtNum(u.ext)}</td>
+                      <td class="num">${fmtNum(u.int)}</td>
+                      <td class="num"><strong>${fmtNum(u.ext + u.int)}</strong></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+      dlg.showModal();
+    }
   }
 
   function renderDashboardView(state, isAdmin, regionFilter) {
@@ -1179,6 +1540,12 @@
     const intBrandHtml = formatBrandBreakdown(internalInvList);
     const totalStockCount = invData.count + internalInvList.length;
 
+    lastDashDrillCtx = {
+      state, dashLeads, isGroupOrRegion, isAdmin, regionFilter, activeCo,
+      year, month, day, isDashAll, gpBrand, gpFull, invData, internalInvList,
+      periodGp, cumGp, periodMargin, periodGpCount
+    };
+
     const buyPct = totalRow.tBuyKhd > 0 ? Math.round((totalRow.curBuyKhd / totalRow.tBuyKhd) * 100) : 0;
     const sellPct = totalRow.tSellXhd > 0 ? Math.round((totalRow.curSellXhd / totalRow.tSellXhd) * 100) : 0;
     const maxBrandVal = Math.max(1, ...brandRows.map((b) => Math.max(b.tSellXhd, b.curSellXhd, b.prevSellXhd, 1)));
@@ -1225,8 +1592,8 @@
     }).join('');
 
     return `
-      <section class="kpi-grid">
-        <div class="kpi-card">
+      <section class="kpi-grid kpi-grid-6">
+        <div class="kpi-card clickable" data-kpi-drill="buy" role="button" tabindex="0" title="Bấm để xem danh sách KH mua vào">
           <div class="kpi-top">
             <div class="kpi-label">${isDashAll ? `Mua vào cả năm ${year} (KHĐ)` : `Mua vào đến ${day}/${month} (KHĐ)`}</div>
             <span class="kpi-pill amber">${buyPct}% CT</span>
@@ -1236,7 +1603,7 @@
           <div class="kpi-meta">KHQT: <strong>${totalRow.curBuyKhqt}</strong> · GDTD: <strong>${totalRow.curBuyGdtd}</strong> · Đổi xe mới: <strong>${fmtNum(tradeInPeriod)}</strong>${isDashAll ? '' : ` (Năm: ${fmtNum(tradeInYear)})`}</div>
         </div>
 
-        <div class="kpi-card">
+        <div class="kpi-card clickable" data-kpi-drill="sell" role="button" tabindex="0" title="Bấm để xem danh sách KH bán ra">
           <div class="kpi-top">
             <div class="kpi-label">${isDashAll ? `Bán ra cả năm ${year} (XHĐ)` : `Bán ra đến ${day}/${month} (XHĐ)`}</div>
             <span class="kpi-pill green">${sellPct}% CT</span>
@@ -1246,7 +1613,7 @@
           <div class="kpi-meta">KHĐ: <strong>${totalRow.curSellKhd}</strong> · GDTD: <strong>${totalRow.curSellGdtd}</strong></div>
         </div>
 
-        <div class="kpi-card">
+        <div class="kpi-card clickable" data-kpi-drill="profit" role="button" tabindex="0" title="Bấm để xem chi tiết lợi nhuận gộp">
           <div class="kpi-top">
             <div class="kpi-label">Lợi nhuận gộp (${isDashAll ? `Năm ${year}` : `T${month}/${year}`} / Lũy kế)</div>
             <span class="kpi-pill green">Biên ${periodMargin.toFixed(1)}%</span>
@@ -1256,7 +1623,7 @@
           <div class="kpi-meta">${isDashAll ? `Năm ${year}` : `Tháng ${month}`}: <strong>${fmtMoney(periodGp)}</strong> (${fmtNum(periodGpCount)} xe) · TB: <strong>${fmtMoney(avgGpPerCar)}</strong>/xe</div>
         </div>
 
-        <div class="kpi-card">
+        <div class="kpi-card clickable" data-kpi-drill="inventory" role="button" tabindex="0" title="Bấm để xem chi tiết tồn kho nội bộ & mua ngoài">
           <div class="kpi-top">
             <div class="kpi-label">TỒN KHO</div>
             <span class="kpi-pill blue">${isAdmin ? 'Toàn quốc' : (regionFilter ? esc(regionFilter) : 'Đơn vị')}</span>
@@ -2266,7 +2633,7 @@
     }
 
     return `
-      <section class="kpi-grid">
+      <section class="kpi-grid kpi-grid-6">
         <div class="kpi-card">
           <div class="kpi-label">Số xe đã XHĐ</div>
           <div class="kpi-value">${fmtNum(s.soldCount)}</div>
@@ -2790,7 +3157,7 @@
     const unpostedCars = list.filter((c) => c.webStatus !== 'ĐÃ ĐĂNG');
 
     return `
-      <section class="kpi-grid">
+      <section class="kpi-grid kpi-grid-6">
         <div class="kpi-card" data-inv-card="internal" style="cursor:pointer;${activeViewTab === 'internal' && webFilter === 'ALL' ? cardActiveStyle : ''}" title="Bấm để xem danh sách xe QSD Nội bộ">
           <div class="kpi-top">
             <div class="kpi-label">Xe QSD Nội bộ</div>
@@ -4354,6 +4721,16 @@
       });
     });
 
+    document.querySelectorAll('[data-kpi-drill]').forEach((card) => {
+      card.addEventListener('click', () => openKpiDetailModal(card.dataset.kpiDrill));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openKpiDetailModal(card.dataset.kpiDrill);
+        }
+      });
+    });
+
     document.querySelectorAll('[data-rpt-sub]').forEach((b) => {
       b.addEventListener('click', () => { ui.reportSubTab = b.dataset.rptSub; render(); });
     });
@@ -5393,6 +5770,7 @@
     document.getElementById('btn-close-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
     document.getElementById('btn-cancel-lead').addEventListener('click', () => document.getElementById('lead-dialog').close());
     document.getElementById('lead-form').addEventListener('submit', handleLeadSubmit);
+
     document.getElementById('btn-delete-lead').addEventListener('click', async () => {
       const id = document.getElementById('f-id').value;
       if (!id || !confirm('Xóa hồ sơ khách hàng này trên App và trên Google Sheet Tổng (DATA_TONG)?')) return;
