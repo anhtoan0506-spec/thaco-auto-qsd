@@ -74,6 +74,49 @@ export async function GET(request) {
       });
     }
 
+    if (action === 'loadInternalRefs') {
+      const [compRows, leadRows] = await Promise.all([
+        sql`SELECT value FROM app_kv WHERE key = 'companies' LIMIT 1`,
+        sql`
+          SELECT company_id, data
+          FROM app_leads
+          WHERE COALESCE(NULLIF(data->'sellUsed'->>'buyPrice', '')::numeric, 0) > 0
+            AND UPPER(TRIM(COALESCE(data->'sellUsed'->>'statusLast', ''))) <> 'FAIL'
+          ORDER BY COALESCE(NULLIF(data->'sellUsed'->>'buyDate', ''), NULLIF(data->>'firstContactDate', ''), '') DESC
+          LIMIT 1000
+        `
+      ]);
+      const compMap = new Map();
+      const compList = Array.isArray(compRows[0]?.value) ? compRows[0].value : [];
+      compList.forEach((c) => {
+        if (c && c.id) compMap.set(c.id, c.name || c.id);
+      });
+      const refs = leadRows.map((r) => {
+        const d = r.data || {};
+        const s = d.sellUsed || {};
+        const buyDate = String(s.buyDate || d.firstContactDate || '').trim();
+        let timeLabel = '-';
+        const dm = buyDate.match(/^(\d{4})-(\d{1,2})/);
+        if (dm) timeLabel = `${Number(dm[2])}/${dm[1]}`;
+        else if (s.buyMonth) timeLabel = `${s.buyMonth}/${new Date().getFullYear()}`;
+        const priceMil = Number(s.buyPrice || 0);
+        return {
+          company: compMap.get(r.company_id) || d.companyName || r.company_id || '-',
+          showroom: d.showroom || '-',
+          brand: String(s.brand || '').trim().toUpperCase(),
+          line: String(s.model || '').trim(),
+          variant: String(s.version || s.model || '').trim(),
+          type: String(d.transactionForm || d.customerType || '').trim(),
+          year: s.year ? String(s.year) : '-',
+          color: s.color ? String(s.color) : '-',
+          odo: Number(s.odo || 0),
+          buyPrice: priceMil > 0 ? Math.round(priceMil * 1000000) : 0,
+          time: timeLabel
+        };
+      });
+      return jsonRes({ ok: true, refs });
+    }
+
     return jsonRes({ ok: false, error: 'Action không hợp lệ.' }, 400);
   } catch (err) {
     return jsonRes({ ok: false, error: err.message }, 500);

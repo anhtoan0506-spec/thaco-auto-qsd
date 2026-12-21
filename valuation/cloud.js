@@ -66,6 +66,11 @@
       return res.history || [];
     },
 
+    async loadInternalRefs() {
+      const res = await apiReq('/api/valuation?action=loadInternalRefs', { method: 'GET' });
+      return res.refs || [];
+    },
+
     async addHistoryItem(item) {
       await apiReq('/api/valuation', {
         method: 'POST',

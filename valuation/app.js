@@ -13,6 +13,7 @@
     selectedModelId: null,
     lastResult: null,
   };
+  state.data.internalHistory = [];
   state.settings = loadSettings();
   const loadedImageModels = new Set();
 
@@ -953,6 +954,56 @@
     }
 
     const key = extractModelKey(model.name);
+    const targetYear = String($('vinSelect')?.value || '').trim();
+    const fullTargetYear = targetYear.length === 2 ? '20' + targetYear : targetYear;
+    const targetColorRaw = String($('colorSelect')?.value || '').toLowerCase();
+    const targetOdo = Math.max(0, Number($('odoInput')?.value) || 0);
+
+    const normText = (s) => String(s || '').toLowerCase().normalize('NFC');
+    const getBaseColor = (c) => {
+      const s = normText(c);
+      const colors = ['trắng', 'đen', 'đỏ', 'xám', 'bạc', 'xanh', 'nâu', 'vàng', 'cam', 'tím'];
+      return colors.find((col) => s.includes(col)) || s.split('(')[0].trim();
+    };
+    const targetBaseColor = getBaseColor(targetColorRaw);
+
+    const getVersionTokens = (name) => {
+      const cleaned = normText(name)
+        .replace(/\b(kia|mazda|peugeot|bmw|mini|jeep|ram|new|all\s*new)\b/g, ' ')
+        .replace(key ? new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : /$^/, ' ')
+        .replace(/[()\[\]\-\/]/g, ' ');
+      return cleaned.split(/\s+/).filter((t) => t.length >= 2);
+    };
+    const targetTokens = getVersionTokens(model.name);
+
+    const scoreItem = (item) => {
+      let score = 0;
+      const hay = normText((item.line || '') + ' ' + (item.variant || ''));
+      if (targetTokens.length > 0) {
+        let hit = 0;
+        targetTokens.forEach((tk) => {
+          if (hay.includes(tk)) hit++;
+        });
+        if (hit === targetTokens.length) score += 1000;
+        else if (hit > 0) score += hit * 200;
+      }
+      const itemYear = String(item.year || '').trim();
+      if (fullTargetYear && itemYear === fullTargetYear) {
+        score += 300;
+      } else if (fullTargetYear && /^\d{4}$/.test(itemYear)) {
+        const diffY = Math.abs(Number(itemYear) - Number(fullTargetYear));
+        if (diffY === 1) score += 150;
+        else if (diffY === 2) score += 60;
+      }
+      if (targetBaseColor && item.color && getBaseColor(item.color) === targetBaseColor) {
+        score += 120;
+      }
+      if (targetOdo > 0 && item.odo > 0) {
+        score += Math.max(0, 50 - Math.abs(Number(item.odo) - targetOdo) / 2000);
+      }
+      return score;
+    };
+
     const matches = list
       .filter((item) => {
         if (item.brand !== model.brand) return false;
@@ -960,7 +1011,10 @@
         const hay = (item.line + ' ' + item.variant).toLowerCase();
         return hay.includes(key);
       })
-      .slice(0, 40);
+      .map((item, idx) => ({ item, idx, score: scoreItem(item) }))
+      .sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+      .slice(0, 40)
+      .map((x) => ({ ...x.item, _matchScore: x.score }));
 
     $('internalCountBadge').textContent = matches.length;
     if (matches.length === 0) {
@@ -1360,9 +1414,12 @@
   async function syncFromCloud() {
     if (!window.ThacoCloud) return;
     try {
-      const [cloudMap, cloudHist] = await Promise.all([
+      const [cloudMap, cloudHist, internalRefs] = await Promise.all([
         window.ThacoCloud.loadAllState(),
         window.ThacoCloud.loadHistory().catch(() => null),
+        typeof window.ThacoCloud.loadInternalRefs === 'function'
+          ? window.ThacoCloud.loadInternalRefs().catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (cloudMap) {
         if (cloudMap.models && Array.isArray(cloudMap.models.models)) {
@@ -1386,6 +1443,12 @@
           console.warn('localStorage write warning:', err);
         }
         renderModelList();
+      }
+      if (Array.isArray(internalRefs)) {
+        state.data.internalHistory = internalRefs;
+        if (state.lastResult && state.lastResult.model) {
+          renderInternalTable(state.lastResult.model);
+        }
       }
       if (Array.isArray(cloudHist)) {
         state.history = cloudHist;
