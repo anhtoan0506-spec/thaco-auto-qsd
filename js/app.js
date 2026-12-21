@@ -38,6 +38,11 @@
       profitYear: 'ALL',
       profitMonth: 'ALL',
       profitSearch: '',
+      entryYear: 'ALL',
+      entryMonth: 'ALL',
+      entryShowroom: 'ALL',
+      entryStatus: 'ALL',
+      entryCustomerType: 'ALL',
       internalSearch: '',
       internalCompany: 'ALL',
       internalWebStatus: 'ALL',
@@ -2491,11 +2496,56 @@
   // ---------- COMPANY PORTAL: DATA ENTRY VIEW ----------
   function renderCompanyEntryView(state, co, scopedLeads) {
     const q = normalizeSearchText(ui.filters.search);
+    const fYear = ui.filters.entryYear || 'ALL';
+    const fMonth = ui.filters.entryMonth || 'ALL';
+    const fSr = ui.filters.entryShowroom || 'ALL';
+    const fStatus = ui.filters.entryStatus || 'ALL';
+    const fType = ui.filters.entryCustomerType || 'ALL';
+
+    const yearSet = new Set(['2027', '2026', '2025', '2024']);
+    const srSet = new Set(co.showrooms || []);
+    const statusSet = new Set(['BOOKING', 'KHQT', 'GDTD', 'FAIL']);
+    const typeSet = new Set((state.masterData && state.masterData.customerTypes) || []);
+    (scopedLeads || []).forEach((l) => {
+      const dStr = String(l.firstContactDate || l.lastContactDate || '').trim();
+      if (/^\d{4}/.test(dStr)) yearSet.add(dStr.slice(0, 4));
+      if (l.showroom) srSet.add(l.showroom);
+      if (l.sellUsed?.statusLast) statusSet.add(String(l.sellUsed.statusLast).trim());
+      if (l.buyUsed?.statusLast) statusSet.add(String(l.buyUsed.statusLast).trim());
+      if (l.buyNew?.statusLast) statusSet.add(String(l.buyNew.statusLast).trim());
+      if (l.customerType) typeSet.add(String(l.customerType).trim());
+    });
+
     const filtered = scopedLeads.filter((l) => {
+      const dStr = String(l.firstContactDate || l.lastContactDate || '').trim();
+      if (fYear !== 'ALL' && dStr.slice(0, 4) !== fYear) return false;
+      if (fMonth !== 'ALL') {
+        const mm = dStr.match(/^\d{4}-(\d{1,2})/);
+        const mVal = mm ? String(Number(mm[1])) : (l.firstMonth ? String(Number(l.firstMonth)) : '');
+        if (mVal !== fMonth) return false;
+      }
+      if (fSr !== 'ALL' && String(l.showroom || '') !== fSr) return false;
+      if (fStatus !== 'ALL') {
+        const s1 = String(l.sellUsed?.statusLast || '').trim();
+        const s2 = String(l.buyUsed?.statusLast || '').trim();
+        const s3 = String(l.buyNew?.statusLast || '').trim();
+        if (s1 !== fStatus && s2 !== fStatus && s3 !== fStatus) return false;
+      }
+      if (fType !== 'ALL' && String(l.customerType || '').trim() !== fType) return false;
       if (!q) return true;
       return normalizeSearchText([l.id, l.customerName, l.phone, l.showroom, l.tvbh, l.sellUsed?.model, l.sellUsed?.vin, l.sellUsed?.plate, l.buyUsed?.model, l.buyUsed?.vin].join(' '))
         .includes(q);
     });
+    const hasActiveEntryFilters = fYear !== 'ALL' || fMonth !== 'ALL' || fSr !== 'ALL' || fStatus !== 'ALL' || fType !== 'ALL';
+    const yearOpts = ['<option value="ALL">Tất cả năm</option>', ...Array.from(yearSet).sort((a, b) => Number(b) - Number(a)).map((y) => `<option value="${esc(y)}" ${fYear === y ? 'selected' : ''}>Năm ${esc(y)}</option>`)];
+    const monthOpts = ['<option value="ALL">Tất cả tháng</option>'];
+    for (let m = 1; m <= 12; m++) {
+      monthOpts.push(`<option value="${m}" ${fMonth === String(m) ? 'selected' : ''}>Tháng ${m}</option>`);
+    }
+    const srOpts = ['<option value="ALL">Tất cả Showroom</option>', ...Array.from(srSet).filter(Boolean).map((s) => `<option value="${esc(s)}" ${fSr === s ? 'selected' : ''}>${esc(s)}</option>`)];
+    const statusOpts = ['<option value="ALL">Tất cả TT cuối</option>', ...Array.from(statusSet).filter(Boolean).map((st) => `<option value="${esc(st)}" ${fStatus === st ? 'selected' : ''}>${esc(st)}</option>`)];
+    const typeOpts = ['<option value="ALL">Tất cả nhu cầu KH</option>', ...Array.from(typeSet).filter(Boolean).map((tp) => `<option value="${esc(tp)}" ${fType === tp ? 'selected' : ''}>${esc(tp)}</option>`)];
+
     const pendingCount = scopedLeads.filter((l) => l.syncStatus === 'pending').length;
 
     const curUser = getCurrentUser();
@@ -2506,14 +2556,20 @@
     return `
       ${renderOverdueCareCardsHtml(scopedLeads)}
       <div class="panel">
-        <div class="panel-header">
-          <div>
+        <div class="panel-header" style="gap:12px;flex-wrap:wrap">
+          <div style="min-width:240px">
             <h2 class="panel-title">${isSub ? `Khách hàng của bạn (${esc(curUser.fullName)})` : `Danh sách Khách hàng của ${esc(co.name)}`} (${filtered.length} hồ sơ)</h2>
             <p class="muted">${isSub
               ? `Tài khoản TVBH chỉ hiển thị và cho phép chỉnh sửa khách hàng do chính tài khoản của bạn nhập tại ${esc(co.name)}.`
               : `Hiển thị &amp; cho phép chỉnh sửa toàn bộ khách hàng thuộc quyền quản lý của ${esc(co.name)}. Khi ấn Lưu sẽ tự động đồng bộ.`}</p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-left:auto">
+            <select id="entry-filter-year" class="select-sm" title="Lọc theo Năm">${yearOpts.join('')}</select>
+            <select id="entry-filter-month" class="select-sm" title="Lọc theo Tháng">${monthOpts.join('')}</select>
+            <select id="entry-filter-showroom" class="select-sm" title="Lọc theo Showroom">${srOpts.join('')}</select>
+            <select id="entry-filter-status" class="select-sm" title="Lọc theo Trạng thái tiếp xúc cuối">${statusOpts.join('')}</select>
+            <select id="entry-filter-type" class="select-sm" style="max-width:220px" title="Lọc theo Nhu cầu khách hàng">${typeOpts.join('')}</select>
+            ${hasActiveEntryFilters ? `<button type="button" class="btn btn-sm btn-secondary" id="btn-entry-reset-filters" title="Xóa bộ lọc">Xóa lọc</button>` : ''}
             ${pendingCount > 0 ? `<button class="btn btn-success" id="btn-push-company-pending">⬆ Đẩy ${pendingCount} hồ sơ chờ lên Sheet Tổng</button>` : ''}
             <button class="btn btn-primary" id="btn-open-new-lead-inline">+ Thêm hồ sơ KH mới</button>
           </div>
@@ -3961,7 +4017,7 @@
       <section class="panel" style="padding:0;overflow:hidden;border-radius:14px">
         <iframe
           id="valuation-iframe"
-          src="/valuation/index.html?v=20261221f"
+          src="/valuation/index.html?v=20261221p"
           title="Định giá nhanh Xe QSD THACO AUTO"
           style="width:100%;height:calc(100vh - 135px);min-height:720px;border:0;display:block;background:#f8fafc"
         ></iframe>
@@ -4775,6 +4831,33 @@
         render();
         const f = document.getElementById('company-lead-search');
         if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      });
+    }
+    const bindEntrySelect = (id, key) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('change', (e) => {
+          ui.filters[key] = e.target.value;
+          ui.entryLimit = 100;
+          render();
+        });
+      }
+    };
+    bindEntrySelect('entry-filter-year', 'entryYear');
+    bindEntrySelect('entry-filter-month', 'entryMonth');
+    bindEntrySelect('entry-filter-showroom', 'entryShowroom');
+    bindEntrySelect('entry-filter-status', 'entryStatus');
+    bindEntrySelect('entry-filter-type', 'entryCustomerType');
+    const resetEntryBtn = document.getElementById('btn-entry-reset-filters');
+    if (resetEntryBtn) {
+      resetEntryBtn.addEventListener('click', () => {
+        ui.filters.entryYear = 'ALL';
+        ui.filters.entryMonth = 'ALL';
+        ui.filters.entryShowroom = 'ALL';
+        ui.filters.entryStatus = 'ALL';
+        ui.filters.entryCustomerType = 'ALL';
+        ui.entryLimit = 100;
+        render();
       });
     }
 
