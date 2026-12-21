@@ -94,89 +94,7 @@
       sessionStorage.setItem(SESSION_AUTH_KEY, '1');
       $('loginErrorMsg').classList.add('hidden');
       $('adminPasswordInput').value = '';
-      if (window.ThacoCloud && typeof window.ThacoCloud.getCurrentAuthUser === 'function') {
-    window.ThacoCloud.getCurrentAuthUser().then((authUser) => {
-      if (authUser && authUser.role === 'ADMIN') {
-        sessionStorage.setItem('thaco_qsd_user_auth_v1', JSON.stringify({
-          username: authUser.email,
-          fullName: authUser.fullName || authUser.email,
-          role: 'admin'
-        }));
-        sessionStorage.setItem(SESSION_AUTH_KEY, '1');
-        if (window.self !== window.top && $('btnAdminLogout')) {
-          $('btnAdminLogout').classList.add('hidden');
-        }
-        if ($('btnSyncFromSupabase')) {
-    $('btnSyncFromSupabase').addEventListener('click', async () => {
-      if (!window.ThacoCloud || typeof window.ThacoCloud.importFromSupabase !== 'function') return;
-      const btn = $('btnSyncFromSupabase');
-      const statusEl = $('supabaseSyncStatus');
-      btn.disabled = true;
-      btn.textContent = 'Đang đồng bộ từ Supabase...';
-      if (statusEl) {
-        statusEl.className = 'alert alert-info';
-        statusEl.textContent = 'Đang tải danh sách xe, cấu hình, hình ảnh và lịch sử từ Supabase về PostgreSQL...';
-      }
-      try {
-        const res = await window.ThacoCloud.importFromSupabase();
-        const imp = res.imported || {};
-        if (statusEl) {
-          statusEl.className = 'alert alert-success';
-          statusEl.textContent = `Đồng bộ thành công về PostgreSQL: ${imp.images || 0} hình ảnh xe, ${imp.stateKeys || 0} gói cấu hình/danh mục xe, ${imp.history || 0} lịch sử định giá.`;
-        }
-        cloudImageKeysLoaded = false;
-        loadedImageModels.clear();
-        await initPortal();
-      } catch (err) {
-        if (statusEl) {
-          statusEl.className = 'alert alert-danger';
-          statusEl.textContent = 'Lỗi đồng bộ từ Supabase: ' + (err && err.message ? err.message : String(err));
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Đồng bộ ảnh & dữ liệu từ Supabase';
-      }
-    });
-  }
-
-  checkAuth();
-      }
-    }).catch(() => {});
-  }
-  if ($('btnSyncFromSupabase')) {
-    $('btnSyncFromSupabase').addEventListener('click', async () => {
-      if (!window.ThacoCloud || typeof window.ThacoCloud.importFromSupabase !== 'function') return;
-      const btn = $('btnSyncFromSupabase');
-      const statusEl = $('supabaseSyncStatus');
-      btn.disabled = true;
-      btn.textContent = 'Đang đồng bộ từ Supabase...';
-      if (statusEl) {
-        statusEl.className = 'alert alert-info';
-        statusEl.textContent = 'Đang tải danh sách xe, cấu hình, hình ảnh và lịch sử từ Supabase về PostgreSQL...';
-      }
-      try {
-        const res = await window.ThacoCloud.importFromSupabase();
-        const imp = res.imported || {};
-        if (statusEl) {
-          statusEl.className = 'alert alert-success';
-          statusEl.textContent = `Đồng bộ thành công về PostgreSQL: ${imp.images || 0} hình ảnh xe, ${imp.stateKeys || 0} gói cấu hình/danh mục xe, ${imp.history || 0} lịch sử định giá.`;
-        }
-        cloudImageKeysLoaded = false;
-        loadedImageModels.clear();
-        await initPortal();
-      } catch (err) {
-        if (statusEl) {
-          statusEl.className = 'alert alert-danger';
-          statusEl.textContent = 'Lỗi đồng bộ từ Supabase: ' + (err && err.message ? err.message : String(err));
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Đồng bộ ảnh & dữ liệu từ Supabase';
-      }
-    });
-  }
-
-  checkAuth();
+      checkAuth();
     } else {
       $('loginErrorMsg').textContent = 'Mật khẩu quản trị không đúng!';
       $('loginErrorMsg').classList.remove('hidden');
@@ -1209,43 +1127,11 @@
         if (window.self !== window.top && $('btnAdminLogout')) {
           $('btnAdminLogout').classList.add('hidden');
         }
-        if ($('btnSyncFromSupabase')) {
-    $('btnSyncFromSupabase').addEventListener('click', async () => {
-      if (!window.ThacoCloud || typeof window.ThacoCloud.importFromSupabase !== 'function') return;
-      const btn = $('btnSyncFromSupabase');
-      const statusEl = $('supabaseSyncStatus');
-      btn.disabled = true;
-      btn.textContent = 'Đang đồng bộ từ Supabase...';
-      if (statusEl) {
-        statusEl.className = 'alert alert-info';
-        statusEl.textContent = 'Đang tải danh sách xe, cấu hình, hình ảnh và lịch sử từ Supabase về PostgreSQL...';
-      }
-      try {
-        const res = await window.ThacoCloud.importFromSupabase();
-        const imp = res.imported || {};
-        if (statusEl) {
-          statusEl.className = 'alert alert-success';
-          statusEl.textContent = `Đồng bộ thành công về PostgreSQL: ${imp.images || 0} hình ảnh xe, ${imp.stateKeys || 0} gói cấu hình/danh mục xe, ${imp.history || 0} lịch sử định giá.`;
-        }
-        cloudImageKeysLoaded = false;
-        loadedImageModels.clear();
-        await initPortal();
-      } catch (err) {
-        if (statusEl) {
-          statusEl.className = 'alert alert-danger';
-          statusEl.textContent = 'Lỗi đồng bộ từ Supabase: ' + (err && err.message ? err.message : String(err));
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Đồng bộ ảnh & dữ liệu từ Supabase';
-      }
-    });
-  }
-
-  checkAuth();
+        checkAuth();
       }
     }).catch(() => {});
   }
+
   if ($('btnSyncFromSupabase')) {
     $('btnSyncFromSupabase').addEventListener('click', async () => {
       if (!window.ThacoCloud || typeof window.ThacoCloud.importFromSupabase !== 'function') return;

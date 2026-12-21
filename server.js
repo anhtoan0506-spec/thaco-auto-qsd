@@ -164,8 +164,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Static files (Gzip + in-memory cache + ETag)
-    const relPath = decodeURIComponent(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
-    const normalized = path.posix.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
+    if (decodedPath === 'valuation' || decodedPath === 'valuation/') decodedPath = 'valuation/index.html';
+    const normalized = path.posix.normalize(decodedPath).replace(/^(\.\.[/\\])+/, '');
     if (normalized.includes('..') || !isAllowedStaticPath(normalized)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');

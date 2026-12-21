@@ -3594,7 +3594,7 @@
       <section class="panel" style="padding:0;overflow:hidden;border-radius:14px">
         <iframe
           id="valuation-iframe"
-          src="/valuation/index.html?v=20261221c"
+          src="/valuation/index.html?v=20261221d"
           title="Định giá nhanh Xe QSD THACO AUTO"
           style="width:100%;height:calc(100vh - 135px);min-height:720px;border:0;display:block;background:#f8fafc"
         ></iframe>
