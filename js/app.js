@@ -237,10 +237,10 @@
       const regionCompanies = isRegionAdmin ? window.AppStore.getRegionCompaniesForUser(user) : [];
       const regionLabel = user.companyId === 'REGION_NORTH' ? 'MIỀN BẮC (10 CÔNG TY)' : 'MIỀN NAM (11 CÔNG TY)';
       const allowedTabs = isGlobalAdmin
-        ? ['dashboard', 'report', 'targets', 'profit', 'ledger', 'internalInv', 'users', 'settings', 'guide']
+        ? ['dashboard', 'report', 'targets', 'profit', 'ledger', 'internalInv', 'users', 'settings', 'valuation', 'guide']
         : isRegionAdmin
-          ? ['dashboard', 'report', 'profit', 'ledger', 'internalInv', 'guide']
-          : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger', 'internalInv', 'guide'];
+          ? ['dashboard', 'report', 'profit', 'ledger', 'internalInv', 'valuation', 'guide']
+          : ['dashboard', 'entry', 'report', 'targets', 'profit', 'ledger', 'internalInv', 'valuation', 'guide'];
       if (!allowedTabs.includes(ui.adminTab)) ui.adminTab = 'dashboard';
 
       sidebar.classList.add('portal-admin');
@@ -328,9 +328,9 @@
           </button>
         ` : ''}
         <div class="nav-group-label">Công cụ &amp; Hỗ trợ</div>
-        <a class="nav-item" href="https://dinh-gia-nhanh-usedcar-thacoauto.netlify.app/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">
+        <button class="nav-item ${ui.adminTab === 'valuation' ? 'active' : ''}" data-admin-tab="valuation">
           ${SVG_ICONS.valuation}<span>Định giá nhanh Xe QSD</span>
-        </a>
+        </button>
         <button class="nav-item ${ui.adminTab === 'guide' ? 'active' : ''}" data-admin-tab="guide">
           ${SVG_ICONS.guide}<span>Hướng dẫn sử dụng</span>
         </button>
@@ -379,7 +379,8 @@
         settings: ['Cấu hình 1 Google Sheet Tổng & 21 Công ty', 'Toàn bộ 21 công ty khi ấn Lưu đều đổ dữ liệu về 1 link Sheet Tổng duy nhất'],
         guide: isGlobalAdmin
           ? ['Hướng dẫn sử dụng — Tài khoản Admin (Khối Bán Lẻ)', 'Quy trình vận hành toàn hệ thống 21 Công ty & 110 Showroom']
-          : [`Hướng dẫn sử dụng — ${coName}`, 'Quy trình thao tác đúng theo phân quyền tài khoản của bạn']
+          : [`Hướng dẫn sử dụng — ${coName}`, 'Quy trình thao tác đúng theo phân quyền tài khoản của bạn'],
+        valuation: ['Định giá nhanh Xe Du Lịch Đã Qua Sử Dụng', 'Tra cứu giá tham khảo thị trường, tính giá thu mua & chuyển thẳng sang Khách hàng BÁN xe QSD']
       };
       document.getElementById('page-title').textContent = titles[ui.adminTab][0];
       document.getElementById('page-subtitle').textContent = titles[ui.adminTab][1];
@@ -445,9 +446,9 @@
           </button>
         ` : ''}
         <div class="nav-group-label">Công cụ &amp; Hỗ trợ</div>
-        <a class="nav-item" href="https://dinh-gia-nhanh-usedcar-thacoauto.netlify.app/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">
+        <button class="nav-item ${ui.companyTab === 'valuation' ? 'active' : ''}" data-company-tab="valuation">
           ${SVG_ICONS.valuation}<span>Định giá nhanh Xe QSD</span>
-        </a>
+        </button>
         <button class="nav-item ${ui.companyTab === 'guide' ? 'active' : ''}" data-company-tab="guide">
           ${SVG_ICONS.guide}<span>Hướng dẫn sử dụng</span>
         </button>
@@ -467,7 +468,8 @@
         targets: `Chỉ tiêu Mua - Bán theo Showroom — ${co.name}`,
         profit: `Báo cáo Lợi nhuận gộp — ${co.name}`,
         internalInv: `Kho xe Qua sử dụng — ${co.name}`,
-        guide: `Hướng dẫn sử dụng — ${co.name}`
+        guide: `Hướng dẫn sử dụng — ${co.name}`,
+        valuation: `Định giá nhanh Xe QSD — ${co.name}`
       };
       document.getElementById('page-title').textContent = cTitles[ui.companyTab];
       document.getElementById('page-subtitle').textContent = isMain
@@ -3587,6 +3589,67 @@
     document.getElementById('forecast-dialog').showModal();
   }
 
+  function renderValuationView() {
+    return `
+      <section class="panel" style="padding:0;overflow:hidden;border-radius:14px">
+        <iframe
+          id="valuation-iframe"
+          src="/valuation/index.html?v=20261221a"
+          title="Định giá nhanh Xe QSD THACO AUTO"
+          style="width:100%;height:calc(100vh - 135px);min-height:720px;border:0;display:block;background:#f8fafc"
+        ></iframe>
+      </section>
+    `;
+  }
+
+  function openLeadModalWithValuation(payload) {
+    if (!payload) return;
+    openLeadModal(null);
+    const state = window.AppStore.getState();
+    const md = state.masterData;
+    const sellType = (md.customerTypes || []).find((t) => t.startsWith('2.')) || (md.customerTypes || [])[0] || '';
+    const cTypeEl = document.getElementById('f-customerType');
+    if (cTypeEl && sellType) {
+      cTypeEl.value = sellType;
+      populateTransactionFormSelect(sellType, '');
+      updateVisibleSections();
+    }
+    const brand = String(payload.brand || '').trim().toUpperCase();
+    const model = String(payload.model || '').trim();
+    const brandEl = document.getElementById('f-sell-brand');
+    if (brandEl && brand) {
+      if (!Array.from(brandEl.options).some((o) => o.value === brand)) {
+        brandEl.insertAdjacentHTML('beforeend', `<option value="${esc(brand)}">${esc(brand)}</option>`);
+      }
+      brandEl.value = brand;
+    }
+    populateModelSelect(brand, 'f-sell-model', model);
+    populateVersionSelect(brand, model, 'f-sell-version', '');
+    if (payload.year) {
+      const yrEl = document.getElementById('f-sell-year');
+      if (yrEl && !Array.from(yrEl.options).some((o) => o.value === String(payload.year))) {
+        yrEl.insertAdjacentHTML('beforeend', `<option value="${esc(payload.year)}">${esc(payload.year)}</option>`);
+      }
+      if (yrEl) yrEl.value = String(payload.year);
+    }
+    populateColorSelect('f-sell-color', payload.color || '', brand, model);
+    if (payload.odo !== undefined && payload.odo !== '') document.getElementById('f-sell-odo').value = payload.odo;
+    if (payload.buyPriceMil !== undefined && payload.buyPriceMil !== '') document.getElementById('f-sell-buyPrice').value = payload.buyPriceMil;
+    if (payload.marketPriceMil !== undefined && payload.marketPriceMil !== '') document.getElementById('f-sell-marketPrice').value = payload.marketPriceMil;
+    const stLast = document.getElementById('f-sell-statusLast');
+    if (stLast && Array.from(stLast.options).some((o) => o.value === 'GDTD')) stLast.value = 'GDTD';
+    if (payload.note) document.getElementById('f-sell-note').value = payload.note;
+    toast('Đã chuyển dữ liệu định giá sang phiếu Khách hàng BÁN xe QSD.', 'success');
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (msg && msg.type === 'VALUATION_TO_SELL_LEAD') {
+      openLeadModalWithValuation(msg.payload);
+    }
+  });
+
   function openLeadModal(leadId) {
     const state = window.AppStore.getState();
     const md = state.masterData;
@@ -4044,6 +4107,7 @@
         else if (ui.adminTab === 'profit') root.innerHTML = renderAdminProfitView(state, scopedLeads);
         else if (ui.adminTab === 'ledger') root.innerHTML = renderAdminLedgerView(state, scopedLeads);
         else if (ui.adminTab === 'internalInv') root.innerHTML = renderInternalInventoryView(state, user);
+        else if (ui.adminTab === 'valuation') root.innerHTML = renderValuationView();
         else if (ui.adminTab === 'guide') root.innerHTML = renderUserGuideView(state, user);
         else if (isGlobalAdmin && ui.adminTab === 'users') root.innerHTML = renderAdminUsersView(state);
         else if (isGlobalAdmin && ui.adminTab === 'settings') {
@@ -4054,7 +4118,9 @@
         }
       } else {
         const co = getActiveCompany(state);
-        if (ui.companyTab === 'guide') {
+        if (ui.companyTab === 'valuation') {
+          root.innerHTML = renderValuationView();
+        } else if (ui.companyTab === 'guide') {
           root.innerHTML = renderUserGuideView(state, user);
         } else if (user.role === 'COMPANY_SUB' || ui.companyTab === 'entry') {
           root.innerHTML = renderCompanyEntryView(state, co, scopedLeads);

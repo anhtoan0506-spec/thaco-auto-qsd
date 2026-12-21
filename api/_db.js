@@ -110,6 +110,23 @@ export async function ensureSchema() {
         )
       `;
       await sql`CREATE INDEX IF NOT EXISTS idx_app_leads_company ON app_leads (company_id)`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS valuation_state (
+          id TEXT PRIMARY KEY,
+          payload JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS valuation_history (
+          id TEXT PRIMARY KEY,
+          company_id TEXT NOT NULL DEFAULT '',
+          created_by TEXT NOT NULL DEFAULT '',
+          payload JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_valuation_history_created ON valuation_history (created_at DESC)`;
 
       // Seed tài khoản Admin mặc định nếu bảng app_users đang trống
       const existingAdmins = await sql`SELECT id FROM app_users WHERE role = 'ADMIN' LIMIT 1`;

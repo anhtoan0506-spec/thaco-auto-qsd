@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản Trị Hệ Thống - THACO AUTO</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-block">
+        <div class="brand-logo-wrap"><img src="assets/thaco-auto-logo.png" alt="THACO AUTO" class="brand-logo-img" /></div>
+        <div>
+          <h1>Quản Trị Bảng Giá &amp; Tham Số Định Giá</h1>
+          <p class="subtitle">Cập nhật giá xe mới, tỷ lệ trượt giá, import Excel &amp; cấu hình hệ thống</p>
+        </div>
+      </div>
+      <nav class="nav-tabs">
+        <a href="index.html" class="nav-tab nav-link-admin">← Giao diện Định giá</a>
+        <button type="button" id="btnAdminLogout" class="nav-tab hidden">Đăng xuất</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Màn hình đăng nhập Quản trị -->
+    <section id="adminLoginSection" class="admin-login-wrap">
+      <div class="card admin-login-card">
+        <div class="card-header">
+          <h2>Đăng nhập Quản trị</h2>
+        </div>
+        <p class="muted mb-16">Nhập mật khẩu quản trị để chỉnh sửa bảng giá xe mới, tỷ lệ trượt giá và cấu hình hệ thống. (Mật khẩu mặc định: <code>thaco2026</code>)</p>
+        <form id="adminLoginForm">
+          <div class="form-group">
+            <label for="adminPasswordInput">Mật khẩu quản trị</label>
+            <input type="password" id="adminPasswordInput" placeholder="Nhập mật khẩu..." required autofocus />
+          </div>
+          <div id="loginErrorMsg" class="alert alert-danger hidden"></div>
+          <button type="submit" class="btn btn-primary" style="width:100%">Đăng nhập</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Nội dung Quản trị (sau khi đăng nhập) -->
+    <section id="adminPortalSection" class="hidden">
+      <div class="subtab-group mb-16" role="tablist">
+        <button type="button" class="subtab active" data-admintab="editor">Chỉnh sửa Giá xe mới &amp; Tỷ lệ trượt (TLT)</button>
+        <button type="button" class="subtab" data-admintab="images">Quản lý Hình ảnh (Dòng xe &amp; Màu)</button>
+        <button type="button" class="subtab" data-admintab="users">Cấp quyền Tài khoản</button>
+        <button type="button" class="subtab" data-admintab="excel">Import / Export Excel &amp; Xuất data.js</button>
+        <button type="button" class="subtab" data-admintab="settings">Tham số tính toán &amp; Mật khẩu</button>
+      </div>
+
+      <!-- ADMIN TAB 1: CHỈNH SỬA TRỰC TIẾP GIÁ XE MỚI & TLT -->
+      <div id="admintab-editor" class="admin-panel active">
+        <div class="card">
+          <div class="card-header wrap-header">
+            <div>
+              <h2>Bảng Giá Xe Mới (triệu VNĐ) &amp; Tỷ Lệ Trượt (%)</h2>
+              <p class="muted" id="adminDataMeta">-</p>
+            </div>
+            <div class="toolbar">
+              <select id="adminBrandFilter">
+                <option value="ALL">Tất cả thương hiệu</option>
+                <option value="KIA">KIA</option>
+                <option value="MAZDA">MAZDA</option>
+                <option value="PEUGEOT">PEUGEOT</option>
+                <option value="JEEP / RAM">JEEP / RAM</option>
+                <option value="BMW">BMW</option>
+                <option value="MINI">MINI</option>
+              </select>
+              <input type="text" id="adminModelSearch" placeholder="Tìm tên dòng xe..." />
+              <button type="button" id="btnAddModelRow" class="btn btn-outline">+ Thêm dòng xe</button>
+              <button type="button" id="btnSavePriceChanges" class="btn btn-primary">Lưu toàn bộ thay đổi</button>
+            </div>
+          </div>
+
+          <div id="adminSaveStatus" class="alert hidden"></div>
+
+          <div class="table-wrap max-h-520">
+            <table class="data-table compact-table admin-edit-table">
+              <thead>
+                <tr>
+                  <th>Hãng</th>
+                  <th style="min-width:220px">Tên dòng xe / Phiên bản</th>
+                  <th class="text-right">Giá TC (tr)</th>
+                  <th class="text-right">Vin 24 (tr)</th>
+                  <th class="text-right">Vin 25 (tr)</th>
+                  <th class="text-right">Vin 26 (tr)</th>
+                  <th class="text-center">TLT 21 (%)</th>
+                  <th class="text-center">TLT 22 (%)</th>
+                  <th class="text-center">TLT 23 (%)</th>
+                  <th class="text-center">TLT 24 (%)</th>
+                  <th class="text-center">TLT 25 (%)</th>
+                  <th class="text-center">TLT 26 (%)</th>
+                  <th class="text-center">Xóa</th>
+                </tr>
+              </thead>
+              <tbody id="adminTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN TAB 2: QUẢN LÝ HÌNH ẢNH THEO DÒNG XE & MÀU -->
+      <div id="admintab-images" class="admin-panel hidden">
+        <div class="valuation-grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="card">
+            <div class="card-header">
+              <h2>Cập nhật hình ảnh theo Dòng xe &amp; Màu sắc</h2>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="imgBrandFilter">Thương hiệu</label>
+                <select id="imgBrandFilter">
+                  <option value="ALL">Tất cả</option>
+                  <option value="KIA">KIA</option>
+                  <option value="MAZDA">MAZDA</option>
+                  <option value="PEUGEOT">PEUGEOT</option>
+                  <option value="JEEP / RAM">JEEP / RAM</option>
+                  <option value="BMW">BMW</option>
+                  <option value="MINI">MINI</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="imgColorSelect">Áp dụng cho Màu xe</label>
+                <select id="imgColorSelect">
+                  <option value="ALL">Tất cả màu (Mặc định dòng xe)</option>
+                  <option value="Trắng">Trắng</option>
+                  <option value="Đen">Đen</option>
+                  <option value="Xanh Đen">Xanh Đen</option>
+                  <option value="Đỏ">Đỏ</option>
+                  <option value="Vàng">Vàng</option>
+                  <option value="Xanh Biển">Xanh Biển</option>
+                  <option value="Xám">Xám</option>
+                  <option value="Bạc">Bạc</option>
+                  <option value="Nâu">Nâu</option>
+                  <option value="Cam">Cam</option>
+                  <option value="Khác">Màu khác</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="imgModelSearch">Tìm phiên bản xe</label>
+              <input type="text" id="imgModelSearch" placeholder="Gõ tên xe để lọc nhanh..." />
+            </div>
+
+            <div class="form-group">
+              <label for="imgModelSelect">Chọn phiên bản xe</label>
+              <select id="imgModelSelect"></select>
+            </div>
+
+            <div class="form-group">
+              <label>Cách 1: Tải ảnh từ máy tính (tự động tối ưu dung lượng)</label>
+              <input type="file" id="imgFileUpload" accept="image/*" />
+            </div>
+
+            <div class="form-group">
+              <label for="imgUrlInput">Cách 2: Hoặc dán đường dẫn (URL) hình ảnh</label>
+              <input type="text" id="imgUrlInput" placeholder="https://..." />
+            </div>
+
+            <div id="imgSaveStatus" class="alert hidden"></div>
+
+            <div class="action-bar">
+              <button type="button" id="btnSaveCarImage" class="btn btn-primary">Lưu hình ảnh này</button>
+              <button type="button" id="btnRemoveCarImage" class="btn btn-danger-outline">Xóa ảnh tùy chỉnh</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Xem trước &amp; Danh sách ảnh đã cập nhật (<span id="customImgCount">0</span>)</h2>
+            </div>
+
+            <div class="car-preview-card mb-16">
+              <div class="car-preview-img-wrap">
+                <img id="adminImgPreview" src="" alt="Xem trước ảnh xe" />
+              </div>
+              <div class="car-preview-info">
+                <span id="adminImgBadge" class="brand-badge">Mặc định</span>
+                <h3 id="adminImgTitle">-</h3>
+                <p id="adminImgSub" class="muted">-</p>
+              </div>
+            </div>
+
+            <div class="table-wrap max-h-280">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th>Phiên bản xe</th>
+                    <th>Màu</th>
+                    <th>Nguồn ảnh</th>
+                    <th class="text-center">Xóa</th>
+                  </tr>
+                </thead>
+                <tbody id="customImagesTableBody">
+                  <tr><td colspan="4" class="empty-cell">Chưa có hình ảnh tùy chỉnh nào</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN TAB: CẤP QUYỀN TÀI KHOẢN -->
+      <div id="admintab-users" class="admin-panel hidden">
+        <div class="valuation-grid" style="grid-template-columns: 380px 1fr;">
+          <div class="card">
+            <div class="card-header">
+              <h2>Cấp tài khoản mới</h2>
+            </div>
+            <form id="addUserForm">
+              <div class="form-group">
+                <label for="newUserName">Tên đăng nhập</label>
+                <input type="text" id="newUserName" placeholder="Vd: nguyenvana" required />
+              </div>
+              <div class="form-group">
+                <label for="newUserFullName">Họ tên / Showroom</label>
+                <input type="text" id="newUserFullName" placeholder="Vd: Nguyễn Văn A - SR Vinh" required />
+              </div>
+              <div class="form-group">
+                <label for="newUserPass">Mật khẩu</label>
+                <input type="text" id="newUserPass" placeholder="Nhập mật khẩu..." required />
+              </div>
+              <div class="form-group">
+                <label for="newUserRole">Vai trò</label>
+                <select id="newUserRole">
+                  <option value="user">Người dùng (Chỉ định giá)</option>
+                  <option value="admin">Quản trị viên (Có tab Quản trị)</option>
+                </select>
+              </div>
+              <div id="userAddStatus" class="alert hidden"></div>
+              <button type="submit" class="btn btn-primary" style="width:100%">+ Cấp quyền tài khoản</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Danh sách tài khoản được phép truy cập (<span id="userCountBadge">0</span>)</h2>
+            </div>
+            <div class="table-wrap max-h-520">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th>Tên đăng nhập</th>
+                    <th>Họ tên / Showroom</th>
+                    <th>Mật khẩu</th>
+                    <th class="text-center">Vai trò</th>
+                    <th class="text-center">Trạng thái</th>
+                    <th class="text-center">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="usersTableBody"></tbody>
+              </table>
+            </div>
+            <p class="muted mt-8" style="font-size:12px;">Lưu ý: Tài khoản <code>admin</code> (dùng mật khẩu quản trị) luôn có quyền đăng nhập vào app. Khi deploy lên web, nhớ tải lại file <code>data.js</code> mới ở tab Import/Export để đồng bộ danh sách tài khoản.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN TAB 3: IMPORT / EXPORT EXCEL & DATA.JS -->
+      <div id="admintab-excel" class="admin-panel hidden">
+        <div class="card">
+          <div class="card-header wrap-header">
+            <div>
+              <h2>Import file Excel nguồn &amp; Đồng bộ dữ liệu</h2>
+              <p class="muted">Cập nhật hàng loạt từ file Excel chuẩn 2 sheet ("Giá TC" và "TLT")</p>
+            </div>
+          </div>
+
+          <div id="adminImportStatus" class="alert hidden"></div>
+
+          <div class="toolbar mb-16">
+            <label class="btn btn-primary">
+              Import file Excel (.xlsx)
+              <input type="file" id="adminImportExcelInput" accept=".xlsx,.xls" hidden />
+            </label>
+            <button type="button" id="btnAdminExportExcel" class="btn btn-secondary">Xuất bảng giá hiện tại (.xlsx)</button>
+            <button type="button" id="btnAdminExportDataJs" class="btn btn-success">Tải về file data.js (để deploy web)</button>
+            <button type="button" id="btnAdminRestoreDefault" class="btn btn-danger-outline">Khôi phục dữ liệu gốc</button>
+          </div>
+
+          <div class="breakdown-box">
+            <h3>Hướng dẫn cập nhật cho toàn bộ nhân viên khi chạy Web</h3>
+            <p class="muted" style="line-height:1.7">
+              1. Sau khi bạn <strong>Import file Excel mới</strong> hoặc <strong>chỉnh sửa trực tiếp Giá / TLT</strong> và bấm Lưu.<br/>
+              2. Bấm nút <strong>Tải về file data.js</strong> ở trên.<br/>
+              3. Chép đè file <code>data.js</code> vừa tải vào thư mục <code>dist/</code> rồi kéo thả lại lên Netlify (hoặc host web) để tất cả nhân viên nhận bảng giá mới nhất.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN TAB 3: CẤU HÌNH THAM SỐ & MẬT KHẨU -->
+      <div id="admintab-settings" class="admin-panel hidden">
+        <div class="valuation-grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="card">
+            <div class="card-header">
+              <h2>Tham số công thức tính giá</h2>
+            </div>
+            <div class="breakdown-box mb-16" style="padding: 12px 14px; border-radius: 10px;">
+              <label style="font-weight: 700; color: #0f3d7a;">Công thức riêng thương hiệu BMW (Khoảng Giá Mua &amp; Biên lợi nhuận gộp)</label>
+              <div class="form-row-2 mt-8">
+                <div class="form-group" style="margin-bottom: 6px;">
+                  <label for="cfgBmwBuyBandPct">Biên độ dao động Giá Mua thấp hơn công thức (%)</label>
+                  <input type="number" id="cfgBmwBuyBandPct" step="0.5" min="0" max="50" value="3" />
+                </div>
+                <div class="form-group" style="margin-bottom: 6px;">
+                  <label for="cfgBmwGrossMarginPct">Biên lợi nhuận gộp cộng trên Giá Mua (%)</label>
+                  <input type="number" id="cfgBmwGrossMarginPct" step="0.5" min="0" max="100" value="5" />
+                </div>
+              </div>
+              <p class="muted" style="font-size: 12px; margin: 4px 0 0;">
+                Giá mua đề xuất = [Giá công thức - Biên độ%] đến [Giá công thức]. Giá bán dự kiến = Giá mua công thức × (1 + % Biên lợi nhuận gộp).
+              </p>
+            </div>
+            <div class="form-group">
+              <label>Hệ số chia Giá Bán → Giá Mua Đề Xuất các hãng còn lại (mặc định: 1.05)</label>
+              <div class="form-row-2 mt-8">
+                <div class="form-group">
+                  <label for="cfgMarginKIA">KIA</label>
+                  <input type="number" id="cfgMarginKIA" step="0.01" min="1.00" value="1.05" />
+                </div>
+                <div class="form-group">
+                  <label for="cfgMarginMAZDA">MAZDA</label>
+                  <input type="number" id="cfgMarginMAZDA" step="0.01" min="1.00" value="1.05" />
+                </div>
+                <div class="form-group">
+                  <label for="cfgMarginPEUGEOT">PEUGEOT</label>
+                  <input type="number" id="cfgMarginPEUGEOT" step="0.01" min="1.00" value="1.05" />
+                </div>
+                <div class="form-group">
+                  <label for="cfgMarginMINI">MINI</label>
+                  <input type="number" id="cfgMarginMINI" step="0.01" min="1.00" value="1.05" />
+                </div>
+                <div class="form-group">
+                  <label for="cfgMarginOTHER">JEEP / RAM &amp; Khác</label>
+                  <input type="number" id="cfgMarginOTHER" step="0.01" min="1.00" value="1.05" />
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="cfgCapitalRate">Lãi suất chi phí vốn tính Room (%/năm - mặc định: 6%)</label>
+              <input type="number" id="cfgCapitalRate" step="0.5" min="0" />
+            </div>
+            <div class="form-group">
+              <label for="cfgOdoRate">Mức khấu hao ODO (VNĐ / 1 km - mặc định: 1000)</label>
+              <input type="number" id="cfgOdoRate" step="100" min="0" />
+            </div>
+            <div id="cfgSaveMsg" class="alert hidden"></div>
+            <button type="button" id="btnSaveSettings" class="btn btn-primary">Lưu cấu hình tham số</button>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Đổi mật khẩu Quản trị</h2>
+            </div>
+            <div class="form-group">
+              <label for="cfgNewPass">Mật khẩu mới</label>
+              <input type="password" id="cfgNewPass" placeholder="Nhập mật khẩu mới..." />
+            </div>
+            <div class="form-group">
+              <label for="cfgConfirmPass">Xác nhận mật khẩu mới</label>
+              <input type="password" id="cfgConfirmPass" placeholder="Nhập lại mật khẩu mới..." />
+            </div>
+            <div id="passSaveMsg" class="alert hidden"></div>
+            <button type="button" id="btnChangePass" class="btn btn-secondary">Cập nhật mật khẩu</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="data.js"></script>
+  <script src="cloud.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

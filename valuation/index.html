@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>THACO AUTO - Định Giá Nhanh Xe Qua Sử Dụng</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Màn hình đăng nhập Người dùng -->
+  <section id="userLoginSection" class="user-login-screen no-print">
+    <div class="card admin-login-card">
+      <div class="login-brand-head">
+        <div class="brand-logo-wrap" style="padding:4px 0;"><img src="assets/thaco-auto-logo.png" alt="THACO AUTO" class="brand-logo-img" /></div>
+        <div>
+          <h2>Đăng nhập hệ thống</h2>
+          <p class="muted">Định giá nhanh xe qua sử dụng THACO AUTO</p>
+        </div>
+      </div>
+      <form id="userLoginForm">
+        <div class="form-group">
+          <label for="userLoginName">Tên đăng nhập</label>
+          <input type="text" id="userLoginName" placeholder="Nhập tài khoản được cấp..." required autofocus />
+        </div>
+        <div class="form-group">
+          <label for="userLoginPass">Mật khẩu</label>
+          <input type="password" id="userLoginPass" placeholder="Nhập mật khẩu..." required />
+        </div>
+        <div id="userLoginError" class="alert alert-danger hidden"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%">Đăng nhập vào ứng dụng</button>
+      </form>
+      <p class="muted mt-8" style="font-size:12px;">Liên hệ Quản trị viên để được cấp quyền truy cập.</p>
+    </div>
+  </section>
+
+  <header id="appHeader" class="app-header no-print hidden">
+    <div class="header-inner">
+      <div class="brand-block">
+        <div class="brand-logo-wrap"><img src="assets/thaco-auto-logo.png" alt="THACO AUTO" class="brand-logo-img" /></div>
+        <div>
+          <h1>Định Giá Nhanh Xe Qua Sử Dụng</h1>
+          <p class="subtitle">Xin chào: <strong id="loggedUserLabel">-</strong></p>
+        </div>
+      </div>
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="valuation" role="tab" aria-selected="true">Định giá nhanh</button>
+        <button class="nav-tab" data-tab="history" role="tab" aria-selected="false">
+          Lịch sử định giá <span id="historyBadge" class="badge">0</span>
+        </button>
+        <a href="admin.html" id="navAdminLink" class="nav-tab nav-link-admin hidden">Quản trị</a>
+        <button type="button" id="btnUserLogout" class="nav-tab">Đăng xuất</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="appMain" class="container no-print hidden">
+    <!-- TAB 1: ĐỊNH GIÁ NHANH (GIAO DIỆN NGƯỜI DÙNG) -->
+    <section id="tab-valuation" class="tab-panel active">
+      <div class="valuation-grid">
+        <!-- Cột trái: Chỉ nhập 4 thông tin xe -->
+        <div class="card">
+          <div class="card-header">
+            <h2>1. Thông tin xe cần định giá</h2>
+            <button type="button" id="btnResetForm" class="btn btn-ghost btn-sm">Làm mới</button>
+          </div>
+
+          <div class="form-group">
+            <label>Thương hiệu</label>
+            <div id="brandPills" class="pill-group">
+              <button type="button" class="pill active" data-brand="ALL">Tất cả</button>
+              <button type="button" class="pill" data-brand="KIA">KIA</button>
+              <button type="button" class="pill" data-brand="MAZDA">MAZDA</button>
+              <button type="button" class="pill" data-brand="PEUGEOT">PEUGEOT</button>
+              <button type="button" class="pill" data-brand="BMW">BMW</button>
+              <button type="button" class="pill" data-brand="MINI">MINI</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="modelSearch">Tìm kiếm dòng xe / phiên bản</label>
+            <input type="text" id="modelSearch" placeholder="Gõ để lọc nhanh, vd: Morning, CX-5, 3008, 320i..." autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label for="modelSelect">Phiên bản xe (<span id="modelCountLabel">0</span>)</label>
+            <select id="modelSelect" size="6" class="model-listbox"></select>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="vinSelect">Năm sản xuất (VIN)</label>
+              <select id="vinSelect">
+                <option value="26">2026 (Vin 26)</option>
+                <option value="25" selected>2025 (Vin 25)</option>
+                <option value="24">2024 (Vin 24)</option>
+                <option value="23">2023 (Vin 23)</option>
+                <option value="22">2022 (Vin 22)</option>
+                <option value="21">2021 (Vin 21)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="colorSelect">Màu sắc</label>
+              <select id="colorSelect">
+                <option value="Trắng">Trắng</option>
+                <option value="Đen">Đen</option>
+                <option value="Xanh Đen">Xanh Đen</option>
+                <option value="Đỏ">Đỏ</option>
+                <option value="Vàng">Vàng</option>
+                <option value="Xanh Biển">Xanh Biển</option>
+                <option value="Xám">Xám</option>
+                <option value="Bạc">Bạc</option>
+                <option value="Nâu">Nâu</option>
+                <option value="Cam">Cam</option>
+                <option value="Khác">Màu khác</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="odoInput">Số Kilomet đã đi (ODO)</label>
+            <div class="input-with-unit">
+              <input type="number" id="odoInput" value="10000" min="0" step="1000" />
+              <span class="unit">km</span>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="chip" data-odo="5000">5.000</button>
+              <button type="button" class="chip" data-odo="10000">10.000</button>
+              <button type="button" class="chip" data-odo="20000">20.000</button>
+              <button type="button" class="chip" data-odo="35000">35.000</button>
+              <button type="button" class="chip" data-odo="50000">50.000</button>
+              <button type="button" class="chip" data-odo="80000">80.000</button>
+            </div>
+          </div>
+
+          <div id="formInputAlert" class="alert alert-danger hidden"></div>
+
+          <button type="button" id="btnCalculateValuation" class="btn btn-primary" style="width:100%; padding: 12px 16px; font-size: 15px;">
+            Định giá
+          </button>
+        </div>
+
+        <!-- Cột phải: Kết quả định giá (chỉ hiện sau khi bấm Định giá) -->
+        <div id="resultPlaceholder" class="card">
+          <div class="empty-cell" style="padding: 48px 20px !important;">
+            <p style="font-size: 15px; font-weight: 600; color: #334155; margin-bottom: 6px;">Chưa có kết quả định giá</p>
+            <p class="muted">Vui lòng chọn Phiên bản xe, Năm sản xuất, Màu sắc, nhập số ODO rồi bấm nút <strong>Định giá</strong>.</p>
+          </div>
+        </div>
+
+        <div id="resultColumn" class="result-column hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>2. Kết quả định giá sơ bộ</h2>
+              <span id="selectedBrandBadge" class="brand-badge">-</span>
+            </div>
+
+            <div id="validationAlert" class="alert hidden"></div>
+
+            <div id="carPreviewCard" class="car-preview-card hidden">
+              <div class="car-preview-img-wrap">
+                <img id="carPreviewImg" src="" alt="Hình ảnh xe" />
+              </div>
+              <div class="car-preview-info">
+                <span id="previewBrandTag" class="brand-badge">-</span>
+                <h3 id="previewModelTitle">-</h3>
+                <p id="previewSpecs" class="muted">-</p>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card kpi-primary">
+                <span class="kpi-label">Giá Mua Đề Xuất</span>
+                <strong id="resBuyPrice" class="kpi-value">0 đ</strong>
+                <span id="resBuySub" class="kpi-sub hidden">Làm tròn hàng nghìn</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">Giá Bán Dự Kiến</span>
+                <strong id="resSellPrice" class="kpi-value">0 đ</strong>
+                <span id="resSellSub" class="kpi-sub hidden">Sau trượt giá, ODO &amp; màu</span>
+              </div>
+              <div class="kpi-card kpi-room">
+                <span class="kpi-label">Room Dự Kiến (+ / -)</span>
+                <strong id="resRoom" class="kpi-value">0 đ</strong>
+                <span id="resRoomSub" class="kpi-sub hidden">Đã trừ chi phí vốn 1 tháng</span>
+              </div>
+            </div>
+
+            <div class="breakdown-box hidden">
+              <h3>Chi tiết cấu thành giá</h3>
+              <table class="breakdown-table">
+                <tbody>
+                  <tr>
+                    <td>Dòng xe / Phiên bản</td>
+                    <td id="bdModel" class="text-right font-medium">-</td>
+                  </tr>
+                  <tr>
+                    <td>Giá xe mới gốc (<span id="bdPriceSource">-</span>)</td>
+                    <td id="bdBasePrice" class="text-right font-medium">0 đ</td>
+                  </tr>
+                  <tr>
+                    <td>Tỷ lệ trượt giá Vin <span id="bdVin">-</span> (<span id="bdTltPct">-</span>)</td>
+                    <td id="bdTltAmount" class="text-right text-danger">0 đ</td>
+                  </tr>
+                  <tr>
+                    <td>Khấu hao ODO (<span id="bdOdoKm">0</span> km × 1.000 đ)</td>
+                    <td id="bdOdoAmount" class="text-right text-danger">0 đ</td>
+                  </tr>
+                  <tr>
+                    <td>Điều chỉnh màu sắc (<span id="bdColor">-</span>)</td>
+                    <td id="bdColorAmount" class="text-right">0 đ</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="action-bar">
+              <button type="button" id="btnTransferToSellLead" class="btn btn-primary">Chuyển sang KH BÁN xe QSD</button>
+              <button type="button" id="btnOpenSellLead" class="btn btn-outline">Gửi thông tin bán xe</button>
+              <button type="button" id="btnSaveHistory" class="btn btn-outline">Lưu vào lịch sử</button>
+              <button type="button" id="btnCopyQuote" class="btn btn-success">Copy báo giá Zalo</button>
+              <button type="button" id="btnPrintPdf" class="btn btn-secondary">In phiếu / Xuất PDF</button>
+              <button type="button" id="btnExportSingleExcel" class="btn btn-outline">Xuất Excel phiếu</button>
+            </div>
+          </div>
+
+          <!-- Bảng tham khảo thị trường & Lịch sử nội bộ THACO AUTO -->
+          <div class="card mt-16">
+            <div class="card-header wrap-header">
+              <h2>3. Dữ liệu tham khảo đối chiếu</h2>
+              <div class="subtab-group" role="tablist">
+                <button type="button" class="subtab active" data-subtab="market">
+                  Thị trường (CT / 4B) <span id="marketCountBadge" class="badge">0</span>
+                </button>
+                <button type="button" class="subtab" data-subtab="internal">
+                  Nội bộ THACO AUTO <span id="internalCountBadge" class="badge">0</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="subtab-market" class="table-wrap max-h-280">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nguồn</th>
+                    <th>Model rao bán</th>
+                    <th>Đời</th>
+                    <th>ODO</th>
+                    <th>Màu</th>
+                    <th class="text-right">Giá rao</th>
+                  </tr>
+                </thead>
+                <tbody id="marketTableBody">
+                  <tr><td colspan="6" class="empty-cell">Chọn dòng xe để xem tin rao tham khảo</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div id="subtab-internal" class="table-wrap max-h-280 hidden">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Đơn vị / Showroom</th>
+                    <th>Phiên bản / Hình thức</th>
+                    <th>Đời / ODO / Màu</th>
+                    <th class="text-right">Giá mua vào</th>
+                    <th>T.Gian</th>
+                  </tr>
+                </thead>
+                <tbody id="internalTableBody">
+                  <tr><td colspan="5" class="empty-cell">Chọn dòng xe để xem giao dịch nội bộ THACO AUTO</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LỊCH SỬ ĐỊNH GIÁ -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="card-header wrap-header">
+          <div>
+            <h2>Lịch sử định giá xe</h2>
+            <p class="muted">Lưu trữ tập trung trên PostgreSQL hệ thống</p>
+          </div>
+          <div class="toolbar">
+            <input type="text" id="historySearch" placeholder="Tìm tên KH, biển số, dòng xe..." />
+            <button type="button" id="btnExportHistoryExcel" class="btn btn-primary">Xuất Excel lịch sử</button>
+            <button type="button" id="btnClearHistory" class="btn btn-danger-outline">Xóa tất cả</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Khách hàng / Biển số</th>
+                <th>Dòng xe</th>
+                <th>Vin / Màu / ODO</th>
+                <th class="text-right">Giá mua đề xuất</th>
+                <th class="text-right">Giá bán dự kiến</th>
+                <th class="text-right">Room</th>
+                <th class="text-center">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody">
+              <tr><td colspan="8" class="empty-cell">Chưa có bản ghi định giá nào được lưu.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- KHU VỰC IN PHIẾU ĐỊNH GIÁ (Chỉ hiển thị khi In / Xuất PDF) -->
+  <section id="printSheet" class="print-only">
+    <div class="print-header">
+      <div class="print-brand">
+        <img src="assets/thaco-auto-logo.png" alt="THACO AUTO" style="height:32px;width:auto;" />
+        <div>
+          <h2>PHIẾU ĐỊNH GIÁ SƠ BỘ XE QUA SỬ DỤNG</h2>
+          <p id="printShowroom">Đơn vị thực hiện: THACO AUTO</p>
+        </div>
+      </div>
+      <div class="print-meta">
+        <div>Ngày lập: <span id="printDate">-</span></div>
+        <div>Mã phiếu: <span id="printCode">-</span></div>
+      </div>
+    </div>
+
+    <div class="print-section">
+      <h3>I. THÔNG TIN KHÁCH HÀNG &amp; XE THẨM ĐỊNH</h3>
+      <table class="print-info-table">
+        <tr>
+          <td><strong>Khách hàng:</strong> <span id="printCustName">-</span></td>
+          <td><strong>Số điện thoại:</strong> <span id="printCustPhone">-</span></td>
+        </tr>
+        <tr>
+          <td><strong>Thương hiệu:</strong> <span id="printBrand">-</span></td>
+          <td><strong>Biển số / Số khung:</strong> <span id="printPlateVin">-</span></td>
+        </tr>
+        <tr>
+          <td><strong>Dòng xe / Phiên bản:</strong> <span id="printModel">-</span></td>
+          <td><strong>Đời xe (VIN):</strong> <span id="printVin">-</span></td>
+        </tr>
+        <tr>
+          <td><strong>Số ODO:</strong> <span id="printOdo">-</span></td>
+          <td><strong>Màu xe:</strong> <span id="printColor">-</span></td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="print-section">
+      <h3>II. CHI TIẾT TÍNH TOÁN &amp; KẾT QUẢ ĐỊNH GIÁ</h3>
+      <table class="print-calc-table">
+        <thead>
+          <tr>
+            <th>Hạng mục</th>
+            <th>Diễn giải</th>
+            <th class="text-right">Giá trị (VNĐ)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Giá xe mới tham chiếu</td>
+            <td id="printPriceSource">-</td>
+            <td id="printBasePrice" class="text-right">0</td>
+          </tr>
+          <tr>
+            <td>Khấu hao theo đời xe</td>
+            <td id="printTltDesc">-</td>
+            <td id="printTltAmount" class="text-right">0</td>
+          </tr>
+          <tr>
+            <td>Khấu hao theo ODO</td>
+            <td id="printOdoDesc">-</td>
+            <td id="printOdoAmount" class="text-right">0</td>
+          </tr>
+          <tr>
+            <td>Điều chỉnh màu sắc</td>
+            <td id="printColorDesc">-</td>
+            <td id="printColorAmount" class="text-right">0</td>
+          </tr>
+          <tr class="print-total-row">
+            <td colspan="2"><strong>GIÁ BÁN DỰ KIẾN</strong></td>
+            <td id="printSellPrice" class="text-right"><strong>0</strong></td>
+          </tr>
+          <tr class="print-highlight-row">
+            <td colspan="2"><strong>GIÁ MUA VÀO ĐỀ XUẤT</strong></td>
+            <td id="printBuyPrice" class="text-right"><strong>0</strong></td>
+          </tr>
+          <tr>
+            <td colspan="2">Room dự kiến (sau chi phí vốn 1 tháng)</td>
+            <td id="printRoom" class="text-right">0</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="print-section">
+      <h3>III. GHI CHÚ TÌNH TRẠNG XE</h3>
+      <div id="printNote" class="print-note-box">Không có ghi chú thêm.</div>
+    </div>
+
+    <div class="print-signatures">
+      <div>
+        <strong>CHUYÊN VIÊN ĐỊNH GIÁ</strong>
+        <p>(Ký và ghi rõ họ tên)</p>
+      </div>
+      <div>
+        <strong>QUẢN LÝ PHÊ DUYỆT</strong>
+        <p>(Ký và ghi rõ họ tên)</p>
+      </div>
+      <div>
+        <strong>XÁC NHẬN KHÁCH HÀNG</strong>
+        <p>(Ký và ghi rõ họ tên)</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODAL GỬI THÔNG TIN LIÊN HỆ BÁN XE (NETLIFY FORMS) -->
+  <dialog id="sellLeadDialog" class="lead-dialog no-print">
+    <div class="lead-dialog-head">
+      <div>
+        <h2>Gửi thông tin liên hệ bán xe</h2>
+        <p class="muted">Thông tin sẽ được gửi trực tiếp đến bộ phận thu mua THACO AUTO</p>
+      </div>
+      <button type="button" id="btnCloseSellLead" class="btn btn-ghost btn-sm" aria-label="Đóng">✕</button>
+    </div>
+
+    <form id="sellLeadForm" name="sell-car-lead" method="POST" data-netlify="true" netlify-honeypot="bot-field">
+      <input type="hidden" name="form-name" value="sell-car-lead" />
+      <input type="hidden" name="subject" value="Yêu cầu liên hệ bán xe QSD - THACO AUTO" />
+      <p class="hidden"><label>Không điền ô này: <input name="bot-field" /></label></p>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="leadName">Họ và tên *</label>
+          <input type="text" id="leadName" name="ho_ten" placeholder="Vd: Nguyễn Văn A" required />
+        </div>
+        <div class="form-group">
+          <label for="leadPhone">Số điện thoại *</label>
+          <input type="text" id="leadPhone" name="so_dien_thoai" placeholder="Vd: 0901234567" required />
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="leadEmail">Email liên hệ (nếu có)</label>
+          <input type="email" id="leadEmail" name="email" placeholder="Vd: khachhang@gmail.com" />
+        </div>
+        <div class="form-group">
+          <label for="leadCity">Khu vực / Tỉnh thành *</label>
+          <input type="text" id="leadCity" name="khu_vuc" placeholder="Vd: TP.HCM, Hà Nội, Nghệ An..." required />
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="leadCarModel">Phiên bản xe</label>
+          <input type="text" id="leadCarModel" name="phien_ban_xe" readonly />
+        </div>
+        <div class="form-group">
+          <label for="leadCarSpecs">Đời xe / Màu / ODO</label>
+          <input type="text" id="leadCarSpecs" name="thong_so_xe" readonly />
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="leadSuggestedPrice">Giá đề xuất trên hệ thống</label>
+          <input type="text" id="leadSuggestedPrice" name="gia_de_xuat" readonly />
+        </div>
+        <div class="form-group">
+          <label for="leadExpectedPrice">Giá mong muốn (nếu có)</label>
+          <input type="text" id="leadExpectedPrice" name="gia_mong_muon" placeholder="Vd: 360 triệu" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="leadNote">Ghi chú tình trạng xe / Biển số</label>
+        <textarea id="leadNote" name="ghi_chu" rows="2" placeholder="Xe chính chủ, bảo dưỡng hãng, biển số..."></textarea>
+      </div>
+
+      <div id="sellLeadStatus" class="alert hidden"></div>
+
+      <div class="action-bar" style="justify-content:flex-end;">
+        <button type="button" id="btnCancelSellLead" class="btn btn-outline">Hủy</button>
+        <button type="submit" id="btnSubmitSellLead" class="btn btn-primary">Gửi thông tin bán xe</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="data.js"></script>
+  <script src="cloud.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
