@@ -4,6 +4,8 @@ import {
   ensureSchema,
   hashPasswordServer,
   verifyPasswordServer,
+  encryptPasswordAdmin,
+  decryptPasswordAdmin,
   jsonRes,
   isSameOrigin,
   parseCookie,
@@ -142,10 +144,11 @@ export async function POST(request) {
       const allowedRoles = ['COMPANY_MAIN', 'COMPANY_SUB', 'COMPANY_ADMIN', 'REGION_ADMIN'];
       const role = allowedRoles.includes(body.requestedRole) ? body.requestedRole : 'COMPANY_SUB';
       const hashed = hashPasswordServer(password);
+      const encPwd = encryptPasswordAdmin(password);
       const id = 'USR-' + String(Date.now()).slice(-6);
       const inserted = await sql`
-        INSERT INTO app_users (id, email, password_hash, password_salt, hash_algo, full_name, role, company_id, company_name, status)
-        VALUES (${id}, ${email}, ${hashed.hash}, ${hashed.salt}, ${hashed.algo}, ${fullName}, ${role}, ${companyId}, ${companyName}, 'pending')
+        INSERT INTO app_users (id, email, password_hash, password_salt, hash_algo, password_enc, full_name, role, company_id, company_name, status)
+        VALUES (${id}, ${email}, ${hashed.hash}, ${hashed.salt}, ${hashed.algo}, ${encPwd}, ${fullName}, ${role}, ${companyId}, ${companyName}, 'pending')
         RETURNING *
       `;
       await recordServerAudit('USER_REGISTERED', `Đăng ký tài khoản mới chờ duyệt (${role} · ${companyName})`, email);
@@ -169,9 +172,10 @@ export async function POST(request) {
         return jsonRes({ ok: false, error: 'Mật khẩu hiện tại không chính xác.' }, 400);
       }
       const hashed = hashPasswordServer(newPassword);
+      const encPwd = encryptPasswordAdmin(newPassword);
       await sql`
         UPDATE app_users
-        SET password_hash = ${hashed.hash}, password_salt = ${hashed.salt}, hash_algo = ${hashed.algo}
+        SET password_hash = ${hashed.hash}, password_salt = ${hashed.salt}, hash_algo = ${hashed.algo}, password_enc = ${encPwd}
         WHERE id = ${actor.id}
       `;
       await recordServerAudit('PASSWORD_CHANGED', 'Người dùng tự đổi mật khẩu trên Cloud DB (PBKDF2-SHA256)', actor.email);
@@ -197,10 +201,11 @@ export async function POST(request) {
       const companyId = normRole === 'ADMIN' ? 'ADMIN' : String(body.companyId || '').trim();
       const companyName = normRole === 'ADMIN' ? 'KHỐI BÁN LẺ' : (String(body.companyName || '').trim() || companyId);
       const hashed = hashPasswordServer(password);
+      const encPwd = encryptPasswordAdmin(password);
       const id = 'USR-' + String(Date.now()).slice(-6);
       const inserted = await sql`
-        INSERT INTO app_users (id, email, password_hash, password_salt, hash_algo, full_name, role, company_id, company_name, status)
-        VALUES (${id}, ${email}, ${hashed.hash}, ${hashed.salt}, ${hashed.algo}, ${fullName}, ${normRole}, ${companyId}, ${companyName}, 'approved')
+        INSERT INTO app_users (id, email, password_hash, password_salt, hash_algo, password_enc, full_name, role, company_id, company_name, status)
+        VALUES (${id}, ${email}, ${hashed.hash}, ${hashed.salt}, ${hashed.algo}, ${encPwd}, ${fullName}, ${normRole}, ${companyId}, ${companyName}, 'approved')
         RETURNING *
       `;
       await recordServerAudit('USER_CREATED', `Admin cấp tài khoản ${email} (${normRole} · ${companyName})`, actor.email);
@@ -222,6 +227,7 @@ export async function POST(request) {
       let nextHash = u.password_hash;
       let nextSalt = u.password_salt;
       let nextAlgo = u.hash_algo;
+      let nextEnc = u.password_enc || '';
 
       if (patch.password !== undefined) {
         validateStrongPwd(patch.password);
@@ -229,13 +235,14 @@ export async function POST(request) {
         nextHash = hashed.hash;
         nextSalt = hashed.salt;
         nextAlgo = hashed.algo;
+        nextEnc = encryptPasswordAdmin(patch.password);
       }
 
       const updated = await sql`
         UPDATE app_users
         SET status = ${nextStatus}, role = ${nextRole},
             company_id = ${nextCoId}, company_name = ${nextCoName},
-            password_hash = ${nextHash}, password_salt = ${nextSalt}, hash_algo = ${nextAlgo}
+            password_hash = ${nextHash}, password_salt = ${nextSalt}, hash_algo = ${nextAlgo}, password_enc = ${nextEnc}
         WHERE id = ${userId}
         RETURNING *
       `;
@@ -256,6 +263,22 @@ export async function POST(request) {
       await sql`DELETE FROM app_users WHERE id = ${userId}`;
       await recordServerAudit('USER_DELETED', `Admin xóa tài khoản ${existing[0].email}`, actor.email);
       return jsonRes({ ok: true });
+    }
+
+    if (action === 'admin_view_password') {
+      const userId = String(body.userId || '').trim();
+      const rows = await sql`SELECT id, email, full_name, password_enc FROM app_users WHERE id = ${userId} LIMIT 1`;
+      if (!rows.length) return jsonRes({ ok: false, error: 'Không tìm thấy tài khoản.' }, 404);
+      const u = rows[0];
+      const plain = decryptPasswordAdmin(u.password_enc);
+      await recordServerAudit('ADMIN_VIEW_PASSWORD', `Admin xem mật khẩu tài khoản ${u.email}`, actor.email);
+      return jsonRes({
+        ok: true,
+        email: u.email,
+        fullName: u.full_name,
+        hasPassword: Boolean(plain),
+        password: plain || null
+      });
     }
 
     return jsonRes({ ok: false, error: 'Thao tác auth không hợp lệ.' }, 400);

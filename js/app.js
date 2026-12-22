@@ -4472,7 +4472,7 @@
                     ? '<span class="badge badge-blue">Quản trị Miền</span>'
                     : (u.role === 'COMPANY_ADMIN' || u.role === 'COMPANY_MAIN')
                       ? '<span class="badge badge-green">Quản trị Công ty</span>'
-                      : '<span class="badge badge-amber">TVBH (Chỉ KH của mình)</span>';
+                      : '<span class="badge badge-amber">TVBH</span>';
                 const stBadge = u.status === 'approved'
                   ? '<span class="badge badge-green">Đang hoạt động</span>'
                   : u.status === 'locked'
@@ -4487,6 +4487,7 @@
                     <td>${stBadge}</td>
                     <td>
                       <div style="display:flex;gap:5px;flex-wrap:wrap">
+                        <button class="btn btn-sm btn-secondary" data-view-pwd="${esc(u.id)}">👁 Xem MK</button>
                         <button class="btn btn-sm btn-secondary" data-reset-pwd="${esc(u.id)}">🔑 Đổi MK</button>
                         ${u.id !== 'USR-ADMIN' ? `
                           <select data-change-role="${esc(u.id)}" style="padding:4px 7px;font-size:12px">
@@ -5691,6 +5692,51 @@
           await window.AppStore.updateUserByAdmin(u.id, { status: next });
           toast(next === 'locked' ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.', 'info');
         } catch (err) { toast(err.message, 'error'); }
+      });
+    });
+
+    document.querySelectorAll('[data-view-pwd]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const u = (state.users || []).find((x) => x.id === btn.dataset.viewPwd);
+        if (!u) return;
+        try {
+          const res = await window.AppStore.viewUserPasswordByAdmin(u.id);
+          const dlg = document.getElementById('kpi-detail-dialog');
+          const titleEl = document.getElementById('kpi-detail-title');
+          const subEl = document.getElementById('kpi-detail-sub');
+          const bodyEl = document.getElementById('kpi-detail-body');
+          if (dlg && bodyEl) {
+            titleEl.textContent = `Thông tin mật khẩu — ${u.fullName || u.email}`;
+            subEl.textContent = u.email;
+            bodyEl.innerHTML = res.hasPassword && res.password
+              ? `
+                <div style="padding:14px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                  <div>
+                    <div class="muted" style="font-size:12px;margin-bottom:4px">Mật khẩu hiện tại:</div>
+                    <code id="admin-viewed-pwd-val" style="font-size:18px;font-weight:700;color:var(--primary)">${esc(res.password)}</code>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-copy-viewed-pwd">Copy mật khẩu</button>
+                </div>
+              `
+              : `
+                <div class="alert alert-warning" style="margin:0">
+                  Tài khoản <strong>${esc(u.email)}</strong> được tạo trước khi bật tính năng lưu mật khẩu mã hóa 2 chiều (chỉ có mã băm một chiều).
+                  Vui lòng bấm <strong>🔑 Đổi MK</strong> một lần để cấp mật khẩu mới — từ sau lần đó nút <strong>👁 Xem MK</strong> sẽ hiển thị lại được.
+                </div>
+              `;
+            const cpBtn = document.getElementById('btn-copy-viewed-pwd');
+            if (cpBtn && res.password) {
+              cpBtn.addEventListener('click', () => {
+                navigator.clipboard?.writeText(res.password).then(() => toast('Đã copy mật khẩu!', 'success')).catch(() => {});
+              });
+            }
+            dlg.showModal();
+          } else {
+            alert(res.hasPassword ? `Mật khẩu của ${u.email}: ${res.password}` : `Chưa có bản lưu mật khẩu cho ${u.email}. Hãy bấm Đổi MK 1 lần.`);
+          }
+        } catch (err) {
+          toast(err.message || 'Không xem được mật khẩu.', 'error');
+        }
       });
     });
 

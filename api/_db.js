@@ -66,6 +66,35 @@ export function verifyPasswordServer(plainPassword, storedHash, storedSalt) {
   return crypto.timingSafeEqual(a, b);
 }
 
+function getAdminEncKey() {
+  const secret = process.env.ADMIN_ENC_SECRET || process.env.SESSION_SECRET || process.env.DATABASE_URL || 'thaco-usedcar-enc-fallback-2026';
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+export function encryptPasswordAdmin(plainPassword) {
+  if (!plainPassword) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getAdminEncKey(), iv);
+  const enc = Buffer.concat([cipher.update(String(plainPassword), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+export function decryptPasswordAdmin(encStr) {
+  try {
+    const parts = String(encStr || '').split(':');
+    if (parts.length !== 3) return null;
+    const iv = Buffer.from(parts[0], 'hex');
+    const tag = Buffer.from(parts[1], 'hex');
+    const data = Buffer.from(parts[2], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getAdminEncKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 export async function ensureSchema() {
   if (!schemaReadyPromise) {
     schemaReadyPromise = (async () => {
@@ -82,9 +111,11 @@ export async function ensureSchema() {
           company_id TEXT NOT NULL,
           company_name TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'pending',
+          password_enc TEXT NOT NULL DEFAULT '',
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS password_enc TEXT NOT NULL DEFAULT ''`;
       await sql`
         CREATE TABLE IF NOT EXISTS app_sessions (
           token TEXT PRIMARY KEY,

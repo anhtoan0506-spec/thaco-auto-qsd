@@ -1706,6 +1706,24 @@
         recordAudit('USER_DELETED', `Admin xóa tài khoản ${target.email}`, actor.email);
       }
       saveState();
+    },
+
+    async viewUserPasswordByAdmin(userId) {
+      if (IS_CLOUD_MODE) {
+        return cloudApi('/api/auth', { action: 'admin_view_password', userId });
+      }
+      const actor = this.getCurrentUser();
+      if (!actor || actor.role !== 'ADMIN') {
+        throw new Error('Chỉ Tài khoản Admin mới có quyền xem mật khẩu.');
+      }
+      const u = (state.users || []).find((x) => x.id === userId);
+      return {
+        ok: true,
+        email: u ? u.email : '',
+        fullName: u ? u.fullName : '',
+        hasPassword: false,
+        password: null
+      };
     }
   };
 })();
