@@ -1549,6 +1549,17 @@
       periodGp, cumGp, periodMargin, periodGpCount
     };
 
+    // Tạm thời điều chỉnh chỉ tiêu 2026 toàn quốc (T12: 55/48; Cả năm: 413/405)
+    if (isAdmin && !regionFilter && year === 2026) {
+      if (isDashAll) {
+        totalRow.tBuyKhd = 413;
+        totalRow.tSellXhd = 405;
+      } else if (month === 12) {
+        totalRow.tBuyKhd = 55;
+        totalRow.tSellXhd = 48;
+      }
+    }
+
     const buyPct = totalRow.tBuyKhd > 0 ? Math.round((totalRow.curBuyKhd / totalRow.tBuyKhd) * 100) : 0;
     const sellPct = totalRow.tSellXhd > 0 ? Math.round((totalRow.curSellXhd / totalRow.tSellXhd) * 100) : 0;
     const maxBrandVal = Math.max(1, ...brandRows.map((b) => Math.max(b.tSellXhd, b.curSellXhd, b.prevSellXhd, 1)));
