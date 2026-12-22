@@ -3066,10 +3066,11 @@
         <div class="panel">
           <div class="panel-header">
             <h2 class="panel-title">Nhật ký đổ dữ liệu về Sheet Tổng</h2>
+            <span class="badge badge-blue">${fmtNum(state.syncLogs.length)} dòng</span>
           </div>
-          <div class="table-wrap">
+          <div class="table-wrap" style="max-height:360px;overflow-y:auto">
             <table>
-              <thead><tr><th>Thời gian</th><th>Đơn vị</th><th>Chi tiết</th></tr></thead>
+              <thead style="position:sticky;top:0;z-index:2;background:#f8fafc"><tr><th>Thời gian</th><th>Đơn vị</th><th>Chi tiết</th></tr></thead>
               <tbody>
                 ${state.syncLogs.length ? state.syncLogs.map((log) => `
                   <tr>
