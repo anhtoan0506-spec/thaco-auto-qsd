@@ -96,6 +96,19 @@ export async function GET(request) {
       compList.forEach((c) => {
         if (c && c.id) compMap.set(c.id, c.name || c.id);
       });
+      const parseOdoKm = (raw) => {
+        if (raw === null || raw === undefined) return 0;
+        const s = String(raw).trim().toLowerCase().replace(/\s*km\s*/g, '').replace(/\s+/g, '');
+        if (!s) return 0;
+        // Handle Vietnamese/US thousand separators like "21.000", "126.000", "21,000"
+        if (/^\d{1,3}(\.\d{3})+$/.test(s) || /^\d{1,3}(,\d{3})+$/.test(s)) {
+          return Number(s.replace(/[.,]/g, '')) || 0;
+        }
+        const n = Number(s.replace(',', '.'));
+        if (!Number.isFinite(n) || n <= 0) return 0;
+        // Values < 1000 in used-car ODO (e.g. 21, 46, 75, 21.5) represent thousands of km
+        return n < 1000 ? Math.round(n * 1000) : Math.round(n);
+      };
       const refs = leadRows.map((r) => {
         const d = r.data || {};
         const s = d.sellUsed || {};
@@ -114,7 +127,7 @@ export async function GET(request) {
           type: String(d.transactionForm || d.customerType || '').trim(),
           year: s.year ? String(s.year) : '-',
           color: s.color ? String(s.color) : '-',
-          odo: Number(s.odo || 0),
+          odo: parseOdoKm(s.odo),
           buyPrice: priceMil > 0 ? Math.round(priceMil * 1000000) : 0,
           time: timeLabel
         };
