@@ -41,6 +41,12 @@ const SECURITY_HEADERS = {
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 };
 
+const ALLOWED_VALUATION_ORIGINS = new Set([
+  'https://dinh-gia-nhanh-usedcar-thacoauto.netlify.app',
+  'http://127.0.0.1:8765',
+  'http://localhost:8765'
+]);
+
 const API_ROUTES = {
   '/api/auth': () => import('./api/auth.js'),
   '/api/db-sync': () => import('./api/db-sync.js'),
@@ -115,8 +121,25 @@ const server = http.createServer(async (req, res) => {
 
     // API routes (never cached; Gzip-compressed for large JSON/SQL payloads)
     if (API_ROUTES[pathname]) {
-      const mod = await API_ROUTES[pathname]();
+      const origin = String(req.headers.origin || '').trim();
+      const allowCors = pathname === '/api/valuation' && ALLOWED_VALUATION_ORIGINS.has(origin);
       const method = (req.method || 'GET').toUpperCase();
+
+      if (allowCors && method === 'OPTIONS') {
+        res.writeHead(204, {
+          ...SECURITY_HEADERS,
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Methods': 'GET, OPTIONS',
+          'Access-Control-Allow-Headers': 'X-Valuation-Key, Content-Type',
+          'Access-Control-Max-Age': '86400',
+          Vary: 'Origin',
+          'Cache-Control': 'no-store'
+        });
+        res.end();
+        return;
+      }
+
+      const mod = await API_ROUTES[pathname]();
       const handler = mod[method];
       if (typeof handler !== 'function') {
         res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -139,6 +162,10 @@ const server = http.createServer(async (req, res) => {
       const webRes = await handler(webReq);
 
       const outHeaders = { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' };
+      if (allowCors) {
+        outHeaders['Access-Control-Allow-Origin'] = origin;
+        outHeaders['Vary'] = 'Origin';
+      }
       const setCookies = typeof webRes.headers.getSetCookie === 'function' ? webRes.headers.getSetCookie() : [];
       webRes.headers.forEach((val, key) => {
         if (key.toLowerCase() !== 'set-cookie' && key.toLowerCase() !== 'content-length') outHeaders[key] = val;
@@ -150,7 +177,7 @@ const server = http.createServer(async (req, res) => {
       if (acceptsGzip(req) && buf.length >= 1024 && /json|text|sql|javascript/i.test(cType)) {
         buf = await gzipAsync(buf);
         outHeaders['Content-Encoding'] = 'gzip';
-        outHeaders['Vary'] = 'Accept-Encoding';
+        outHeaders['Vary'] = outHeaders['Vary'] ? `${outHeaders['Vary']}, Accept-Encoding` : 'Accept-Encoding';
       }
       res.writeHead(webRes.status, outHeaders);
       res.end(buf);

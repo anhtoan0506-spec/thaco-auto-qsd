@@ -8,17 +8,22 @@ import {
   recordServerAudit
 } from './_db.js';
 
+const INTERNAL_REFS_READ_KEY = process.env.VALUATION_INTERNAL_READ_KEY || 'thaco-qsd-internal-refs-2026';
+
 export async function GET(request) {
   try {
-    const user = await getSessionUser(request);
-    if (!user) {
+    const url = new URL(request.url);
+    const action = url.searchParams.get('action') || 'loadAllState';
+    const providedKey = String(request.headers.get('x-valuation-key') || url.searchParams.get('key') || '').trim();
+    const isReadKeyValid = action === 'loadInternalRefs' && providedKey === INTERNAL_REFS_READ_KEY;
+
+    const user = isReadKeyValid ? null : await getSessionUser(request);
+    if (!user && !isReadKeyValid) {
       return jsonRes({ ok: false, error: 'Chưa đăng nhập.' }, 401);
     }
 
     await ensureSchema();
     const sql = getSql();
-    const url = new URL(request.url);
-    const action = url.searchParams.get('action') || 'loadAllState';
 
     if (action === 'loadAllState') {
       const rows = await sql`
